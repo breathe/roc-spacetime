@@ -1,0 +1,19 @@
+[package]
+name = "roc-spacetime-host"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+name = "host"
+crate-type = ["staticlib", "rlib"]
+
+# Only the parts of SpacetimeDB under the Apache License. `spacetimedb-schema` and
+# `spacetimedb-core` are under the Business Source License, and a module needs neither.
+[dependencies]
+spacetimedb-lib = { version = "=2.19.0", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+spacetimedb-bindings-sys = "=2.19.0"
+spacetimedb-primitives = "=2.19.0"

@@ -1,0 +1,6 @@
+/target
+/.provable/
+/platform/targets/
+/build/
+*.wasm
+/.claude/.cc-writes/
