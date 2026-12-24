@@ -1,14 +1,15 @@
 # roc-spacetime
 
 A [Roc](https://roc-lang.org) platform for writing [SpacetimeDB](https://spacetimedb.com)
-modules. A table's rows are a Roc record: the compiler derives their encoding and their
-schema from it.
+modules. Each table's rows are defined as a Roc record, and the compiler derives both their
+binary encoding and their database schema from that type.
 
-> **Pre-alpha.** An experiment, to read and to play with. Anything may change, so keep no data
-> in it that you care about. It is not affiliated with Roc or SpacetimeDB.
+> **Pre-alpha.** This is an experimental project meant for reading and trying out. Anything
+> may change, so do not store data you care about. It is not affiliated with Roc or
+> SpacetimeDB.
 
-What it does not do yet is in [docs/status.md](docs/status.md), and how it is meant to work in
-[docs/design.md](docs/design.md).
+See [docs/status.md](docs/status.md) for current limitations and [docs/design.md](docs/design.md)
+for how the platform is designed.
 
 ```roc
 app [database] { stdb: platform "../../platform/main.roc" }
@@ -42,18 +43,18 @@ birthday! = |_, { id }|
 	}
 ```
 
-A column that is not there, a key of another type than its column, and a type SpacetimeDB
-has no equal of each stop the build:
+Referencing a column that does not exist, declaring a key whose type does not match its
+column, or using a type with no SpacetimeDB equivalent all fail at compile time:
 
 ```text
 people = Table.public("person").index("agee")
     person has no column agee
 ```
 
-## Order
+## Column and tag ordering
 
-SpacetimeDB keeps columns and tags by their position, and a Roc type has no order. Say one
-before you publish what you mean to keep:
+SpacetimeDB identifies columns and union tags by position, whereas Roc records and tag unions
+are unordered. Declare an explicit order before publishing any schema you plan to evolve:
 
 ```roc
 Task : { id : U64, name : Str, state : State, effort : U32 }
@@ -73,21 +74,22 @@ tasks =
 		.default("effort", 1.U32)
 ```
 
-- **To add a column** to a table that has rows, put it last in `columns` and give it a
-  `default`. A column without a place stops the build.
-- **To add a tag**, put it last in its list. SpacetimeDB refuses one whose value takes more room
-  in a row than the largest there was. A tag you leave out does **not** stop the build:
-  storing a value that has it crashes the reducer. [docs/status.md](docs/status.md) says why.
-- A table without `columns` has them in alphabetical order. To add one later, first write that
-  order down.
+- **To add a column** to a table that already has rows, append it to `columns` and provide a
+  `default`. Leaving a column out of `columns` fails at compile time.
+- **To add a tag** to a union, append it to its tag list. SpacetimeDB rejects new tags whose
+  payload is larger than the largest existing variant. Omitting a tag does **not** fail at
+  compile time; encoding a value with that tag crashes the reducer instead. See
+  [docs/status.md](docs/status.md) for why.
+- A table without `columns` uses alphabetical column order. Before adding a new column later,
+  write that alphabetical order into `columns` first.
 
 ## Try it
 
-With [Nix](https://nixos.org) and flakes, and nothing else installed:
+With [Nix](https://nixos.org) and flakes enabled (nothing else needs to be installed):
 
 ```bash
-nix develop                    # Roc, SpacetimeDB, Rust and provable, at the pinned versions
-scripts/build_host.sh          # once
+nix develop                    # Pinned versions of Roc, SpacetimeDB, Rust, and provable
+scripts/build_host.sh          # Build the Rust host once
 roc build --target=wasm32 --opt=size --output=people.wasm examples/people/main.roc
 
 spacetime start &
@@ -96,23 +98,25 @@ spacetime call --server local people add 36 '"Ada"'
 spacetime sql --server local people 'SELECT * FROM person'
 ```
 
-Arguments are in the **alphabetical order** of their names, since a Roc record has no order:
-`age` comes before `name`. The command line spells a tag `waiting` where Roc and generated
-clients have `Waiting`.
+Reducer arguments are passed in **alphabetical order** by field name because Roc records are
+unordered, so `age` comes before `name`. On the CLI, union tags are lowercase (`waiting`),
+while Roc and generated clients use `Waiting`.
 
-`spacetime generate --bin-path people.wasm --lang typescript --out-dir client` writes a typed
-client, as for a module in any other language. [examples/chat](examples/chat/main.roc) has
-identities, optional values, records in rows, and what runs when clients come and go.
+`spacetime generate --bin-path people.wasm --lang typescript --out-dir client` generates a
+typed client just like a module written in any other language.
+[examples/chat](examples/chat/main.roc) demonstrates identities, optional values, nested
+records, and lifecycle reducers (`init`, `on_connect`, and `on_disconnect`).
 
 ## Checks
 
-`provable prove` runs them all: the host's tests, the platform's own expects, the modules that
-must not compile, that the generated Rust is what the pinned Roc generates, both examples published to a real
-server, and a table with rows that is given more columns and tags. They have been run on Apple silicon only.
+`provable prove` runs the full test suite: Rust host tests, platform `expect` tests,
+compile-fail checks, verification that the generated Rust glue matches the pinned Roc build,
+publishing both examples to a real SpacetimeDB server, and schema-migration tests that add
+columns and tags to populated tables. These checks have only been run on Apple Silicon so far.
 
 ## License
 
-[MIT](LICENSE). `host/src/roc_platform_abi.rs` is written by Roc's glue generator, and what it
-takes from Roc is under [Roc's license](https://github.com/roc-lang/roc/blob/main/LICENSE). The
-SpacetimeDB server has its own license, the Business Source License:
+[MIT](LICENSE). `host/src/roc_platform_abi.rs` is produced by Roc's glue generator, and the
+parts derived from Roc are under [Roc's license](https://github.com/roc-lang/roc/blob/main/LICENSE).
+The SpacetimeDB server has its own license (Business Source License); see
 [docs/design.md](docs/design.md#licenses).

@@ -1,28 +1,34 @@
 # Status
 
-What the code does not do yet of [design.md](design.md).
+Gaps between the current implementation and [design.md](design.md).
 
-## What is whose
+## Division of responsibilities
 
-- An app cannot declare views, procedures, scheduled reducers, event tables or HTTP handlers.
-- An index is on one column and finds equal values: no ranges, no index on several columns.
-- `all!` and `filter!` read every row they find into a list before the app sees the first.
-- A reducer has no source of random numbers.
-- Only `aarch64-darwin` has been run. The flake pins Linux builds that nobody has tried.
-- The platform is used from a checkout: there is no bundle an app can name by URL.
-- How fast a reducer is, beside the same one in Rust, has not been measured.
+- Apps cannot yet declare views, procedures, scheduled reducers, event tables, or HTTP
+  handlers.
+- Indexes only support single-column equality lookups; range queries and multi-column indexes
+  are not supported.
+- `all!` and `filter!` load every matching row into a list before returning anything to the
+  app.
+- Reducers have no source of random numbers.
+- Only `aarch64-darwin` has been tested. The Nix flake pins Linux builds, but nobody has run
+  them yet.
+- The platform must be used from a local checkout; there is no published bundle URL yet.
+- Reducer performance has not been benchmarked against an equivalent Rust module.
 
-## A type is said once
+## Defining types once
 
-- **Tuples and `Dec` cannot be in a row.**
-- A type that contains itself cannot be in a row.
-- A record inside a row is named to clients by where it is (`PersonAddress`). A table named
-  `person_address` beside it would have the same name, and the server would refuse the module.
+- **Tuples and `Dec` cannot be used in a row.**
+- Recursive (self-referential) types cannot be used in a row.
+- Nested records inside a row are named for generated clients by their path (for example,
+  `PersonAddress`). A separate table named `person_address` produces the same type name, which
+  causes the server to reject the module.
 
-## Order is said, and not derived
+## Explicit column and tag order
 
-- **A tag left out of its union's list is found only when a value with it is written**, and not
-  by the build. Roc gives an encoding no way to ask what tags a union has, as it does for the
-  fields of a record. **After** it does (roc-lang/roc#14061 would).
-- Arguments are in alphabetical order, so a new one may move those that clients made before it
-  send.
+- **A tag omitted from its union's tag list is only caught at runtime when encoding a value
+  with that tag**, not at compile time. Roc does not currently let an encoding inspect all
+  tags of a union the way it does for record fields. **After** it does (roc-lang/roc#14061
+  would enable this), missing tags can be rejected at compile time.
+- Reducer arguments are ordered alphabetically, so adding a new argument can shift the
+  positions expected by existing clients.
