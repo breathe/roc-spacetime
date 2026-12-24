@@ -39,3 +39,8 @@ Gaps between the current implementation and [design.md](design.md).
   `described` constant rather than the app's line, though the message still names the table or
   reducer. Annotating it (`database : Database`) gives the line. **After** Roc evaluates
   unannotated constants that contain functions (roc-lang/roc#14810), that will not be needed.
+- **A table that reducers use but `database` does not list is only caught at runtime:** the
+  module builds and publishes, and the first call that touches the table fails with
+  `No such table` in the log. The platform cannot see which tables a reducer's body uses.
+- A mistake in a reducer that `database` does not list may not be reported. Such a reducer is
+  not part of the module, so nothing can call it.

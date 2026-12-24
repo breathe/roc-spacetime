@@ -44,12 +44,21 @@ names:
 
 ## Compile-time checks and runtime errors
 
-Tables and keys are top-level constants, which Roc evaluates at compile time. The platform also
-evaluates the whole `database` as a constant, so a table or reducer that cannot be described is
-refused whether or not the app annotates it. Column validation uses an ordinary `crash`, turning
-mistakes into compile-time errors that name the offending column. Types with no SpacetimeDB
-equivalent fail even earlier during type checking, because the BSATN encoding defines no method
-for them.
+A mistake in how an app describes its database is an error from `roc check`, however the app is
+written. There are two layers:
+
+- **Types, for what a type can say.** `requires` says what an app provides, and `where` clauses
+  say what a type must support. A type with no SpacetimeDB equivalent fails here, because the
+  BSATN encoding defines no method for it.
+- **Evaluation, for what depends on names and lists:** that a column exists, that a key has its
+  column's type, that a tag order matches its union. The platform turns the type into data by
+  running its derived parser in a mode that records what it is asked for, checks that data with
+  ordinary Roc code, and uses `crash` to name the mistake. Roc evaluates top-level constants at
+  compile time, so the crash is a compile error.
+
+The second layer only works if Roc evaluates the check, and it can skip a constant the app has
+not annotated. So the platform builds the module's description from `database` in a constant of
+its own. That covers everything `database` lists, and nothing it does not.
 
 At runtime, bugs that should never happen in a valid module (such as a missing table or a row
 that fails to decode) trap the reducer with a log message instead of forcing app code to
