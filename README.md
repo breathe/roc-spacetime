@@ -99,7 +99,7 @@ spacetime sql --server local people 'SELECT * FROM person'
 ```
 
 Reducer arguments are passed in **alphabetical order** by field name because Roc records are
-unordered, so `age` comes before `name`. On the CLI, union tags are lowercase (`waiting`),
+unordered, so `age` comes before `name`. On the CLI, union tags are camelCase (`waiting`),
 while Roc and generated clients use `Waiting`.
 
 `spacetime generate --bin-path people.wasm --lang typescript --out-dir client` generates a
