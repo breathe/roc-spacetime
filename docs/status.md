@@ -32,3 +32,9 @@ Gaps between the current implementation and [design.md](design.md).
   would enable this), missing tags can be rejected at compile time.
 - Reducer arguments are ordered alphabetically, so adding a new argument can shift the
   positions expected by existing clients.
+
+## Compile-time checks and runtime errors
+
+- A mistake in a definition the app does not annotate is reported at the platform's own
+  `described` constant rather than the app's line, though the message still names the table or
+  reducer. Annotating `database`, as the examples do, gives the line.

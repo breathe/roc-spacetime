@@ -66,7 +66,7 @@ type_of : a -> List(U8)
 type_of = |_| {
 	A : a
 	parse = A.parser_for(Bsatn.Bsatn)
-	Bsatn.describe("it", parse).type
+	Bsatn.describe({ what: "it", part: "field" }, parse).type
 }
 
 expect type_of(Colour.Red) == [1, 2, 0, 0, 0, 0, 3, 0, 0, 0, 82, 101, 100, 2, 0, 0, 0, 0, 0, 4, 0, 0, 0, 66, 108, 117, 101, 2, 0, 0, 0, 0]

@@ -44,10 +44,12 @@ names:
 
 ## Compile-time checks and runtime errors
 
-Tables and keys are top-level constants, which Roc evaluates at compile time. Column
-validation uses an ordinary `crash`, turning mistakes into compile-time errors that name the
-offending column. Types with no SpacetimeDB equivalent fail even earlier during type checking,
-because the BSATN encoding defines no method for them.
+Tables and keys are top-level constants, which Roc evaluates at compile time. The platform also
+evaluates the whole `database` as a constant, so a table or reducer that cannot be described is
+refused whether or not the app annotates it. Column validation uses an ordinary `crash`, turning
+mistakes into compile-time errors that name the offending column. Types with no SpacetimeDB
+equivalent fail even earlier during type checking, because the BSATN encoding defines no method
+for them.
 
 At runtime, bugs that should never happen in a valid module (such as a missing table or a row
 that fails to decode) trap the reducer with a log message instead of forcing app code to

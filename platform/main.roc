@@ -42,8 +42,12 @@ import Variants
 
 ## The module, as BSATN of the host's `ModuleDesc`.
 describe_for_host : () -> List(U8)
-describe_for_host = ||
-	Bsatn.to_bytes({ reducers: database.reducers.map(Reducer.def), tables: database.tables }, [])
+describe_for_host = || described
+
+## A constant and not in the function, so that Roc makes it when it checks the app: a table or
+## a reducer that cannot be described is an error then, whether or not the app annotates it.
+described : List(U8)
+described = Bsatn.to_bytes({ reducers: database.reducers.map(Reducer.def), tables: database.tables }, [])
 
 Call : { at : Timestamp, connection : Option(U128), reducer : U32, sender : Identity }
 

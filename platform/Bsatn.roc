@@ -39,7 +39,10 @@ Bsatn := [Bsatn].{
 
 	Column : { name : Str, type : List(U8) }
 
-	Problem : [Truncated, BadUtf8, BadTag(U8), TrailingBytes, MissingField(Str), Unordered, NoTag(Str), TagTwice(Str), Endless]
+	Problem : [Truncated, BadUtf8, BadTag(U8), TrailingBytes, MissingField(Str), BadOrder({ column : Str, order : List(Str), fault : OrderFault }), Endless]
+
+	## What is wrong with the order given for a union's tags.
+	OrderFault : [Unordered, NoTag(Str), TagTwice(Str)]
 
 	a.Value :
 		where [
@@ -87,21 +90,21 @@ Bsatn := [Bsatn].{
 		Ok($values)
 	}
 
-	## The type a parser is for, and its columns when that is a record. `what` is said of it when
-	## it cannot be described, which stops the build.
-	describe : Str, (State -> Try({ value : a, rest : State }, Problem)) -> { type : List(U8), columns : List(Column) }
-	describe = |what, parse|
+	## The type a parser is for, and its columns when that is a record. When it cannot be
+	## described the build stops, and says so of `what`; a `part` is what a column of it is called.
+	describe : { what : Str, part : Str }, (State -> Try({ value : a, rest : State }, Problem)) -> { type : List(U8), columns : List(Column) }
+	describe = |{ what, part }, parse|
 		match parse(Bsatn.begin([], [], True)) {
 			Ok({ rest, .. }) => { type: rest.bytes, columns: rest.columns }
-			Err(problem) => {
-				why = match problem {
-					Unordered => "a tag union in it does not say the order of its tags (see `Variants`)"
-					NoTag(tag) => "${tag} is in the order of a union's tags, and is not one of them"
-					TagTwice(tag) => "${tag} is twice in the order of a union's tags"
-					Endless => "a type in it contains itself"
-					_ => "its parser refused an empty value"
-				}
-				crash "${what} cannot be described: ${why}"
+			Err(BadOrder({ column, order, fault })) => {
+				place = if (column.is_empty()) what else "${what}, ${part} `${column}`"
+				crash "${place}: ${order_fault(fault, order)}"
+			}
+			Err(Endless) => {
+				crash "${what} cannot be described: a type in it contains itself"
+			}
+			Err(_) => {
+				crash "${what} cannot be described: its parser refused an empty value"
 			}
 		}
 
@@ -381,6 +384,7 @@ Bsatn := [Bsatn].{
 	parse_tag_union = |encoding, spec, before| {
 		tags = before.tags
 		state = { ..before, tags: [] }
+		bad_order = |fault| BadOrder({ column: before.begun.name, order: tags, fault })
 		read = |tag, from|
 			Encoding.ParseTagUnionSpec.parse(
 				spec,
@@ -391,19 +395,19 @@ Bsatn := [Bsatn].{
 					start_payloads: Bsatn.start_payloads,
 					next_payload: Bsatn.next_payload,
 					finish_payloads: |rest, _| Ok(rest),
-					missing: NoTag(tag),
+					missing: bad_order(NoTag(tag)),
 				},
 			)
 		if state.describing {
 			if state.depth == 32 {
 				return Err(Endless)
 			}
-			first = tags.first().map_err(|_| Unordered)?
+			first = tags.first().map_err(|_| bad_order(Unordered))?
 			var $seen = [first]
 			var $last = read(first, { ..state, depth: state.depth + 1, bytes: append_name(append_u32(state.bytes.append(1), tags.len().to_u32_wrap()), first) })?
 			for tag in tags.drop_first(1) {
 				if $seen.contains(tag) {
-					return Err(TagTwice(tag))
+					return Err(bad_order(TagTwice(tag)))
 				}
 				$seen = $seen.append(tag)
 				$last = read(tag, { ..$last.rest, bytes: append_name($last.rest.bytes, tag) })?
@@ -535,7 +539,7 @@ type_of : a -> { type : List(U8), columns : List(Bsatn.Column) }
 type_of = |_| {
 	Shape : a
 	parse = Shape.parser_for(Bsatn.Bsatn)
-	Bsatn.describe("it", parse)
+	Bsatn.describe({ what: "it", part: "field" }, parse)
 }
 
 expect type_of(0.U64) == { type: [13], columns: [] }
@@ -545,3 +549,13 @@ expect type_of({ b: "", a: 1.U8 }) == {
 	columns: [{ name: "a", type: [7] }, { name: "b", type: [4] }],
 }
 expect type_of({ a: { c: Bool.True } }).columns == [{ name: "a", type: [2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 99, 5] }]
+
+order_fault : Bsatn.OrderFault, List(Str) -> Str
+order_fault = |fault, order| {
+	given = "    Order given to Variants:  ${Str.join_with(order, ", ")}"
+	match fault {
+		Unordered => "a union here has no tag order.\n\nSpacetimeDB stores a tag as its position in that order. Give the union its own named\ntype, and list its tags in order with `Variants`."
+		NoTag(tag) => "\"${tag}\" is in a union's tag order, but the union has no such tag.\n\n${given}"
+		TagTwice(tag) => "\"${tag}\" is listed twice in a union's tag order.\n\n${given}"
+	}
+}

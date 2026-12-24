@@ -29,6 +29,7 @@ user_by_identity = users.unique_key("identity")
 messages_by_sender : Key(Message, Identity)
 messages_by_sender = messages.key("sender")
 
+database : { tables : List(Table.Def), reducers : List(Reducer) }
 database = {
 	tables: [users.def(), messages.def()],
 	reducers: [

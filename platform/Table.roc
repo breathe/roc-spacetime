@@ -43,7 +43,7 @@ Table(row) := {
 	private = |name| {
 		Row : row
 		parse = Row.parser_for(Bsatn.Bsatn)
-		row = Bsatn.describe("a row of ${name}", parse)
+		row = Bsatn.describe({ what: "Table `${name}`", part: "column" }, parse)
 		if row.columns.is_empty() {
 			crash "the rows of ${name} must be a record with at least one field"
 		}
@@ -86,7 +86,7 @@ Table(row) := {
 	default = |table, column, value| {
 		Column : column
 		parse = Column.parser_for(Bsatn.Bsatn)
-		if Table.column_type(table, column) != Bsatn.describe("the default of ${table.name}.${column}", parse).type {
+		if Table.column_type(table, column) != Bsatn.describe({ what: "The default of `${table.name}.${column}`", part: "field" }, parse).type {
 			crash "the default of ${table.name}.${column} is not of the column's type"
 		}
 		{ ..table, defaults: table.defaults.append({ column, value: Bsatn.to_bytes(value, []) }) }
@@ -136,7 +136,7 @@ Table(row) := {
 		if !table.indexed.contains(column) {
 			crash "${table.name}.${column} has no index: declare it with `index`, `unique` or `primary_key`"
 		}
-		if Table.column_type(table, column) != Bsatn.describe("the key of ${table.name}.${column}", parse).type {
+		if Table.column_type(table, column) != Bsatn.describe({ what: "The key of `${table.name}.${column}`", part: "field" }, parse).type {
 			crash "the key of ${table.name}.${column} is not of the column's type"
 		}
 		{ table: table.name, index: "${table.name}_${column}_idx_btree", order: table.order }

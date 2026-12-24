@@ -26,7 +26,7 @@ Reducer := {
 		{
 			name,
 			lifecycle: 0,
-			params: Bsatn.describe("the arguments of ${name}", parse).type,
+			params: Bsatn.describe({ what: "Reducer `${name}`", part: "argument" }, parse).type,
 			run!: |ctx, bytes|
 				match Bsatn.from_bytes(bytes, []) {
 					Ok(args) => body!(ctx, args)

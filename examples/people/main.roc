@@ -30,6 +30,7 @@ people =
 by_id : UniqueKey(Person, U64)
 by_id = people.unique_key("id")
 
+database : { tables : List(Table.Def), reducers : List(Reducer) }
 database = {
 	tables: [people.def()],
 	reducers: [
