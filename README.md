@@ -16,7 +16,9 @@ app [database] { stdb: platform "../../platform/main.roc" }
 
 import stdb.Database
 import stdb.Reducer
+import stdb.Rows
 import stdb.Table
+import stdb.Tables
 import stdb.UniqueKey
 
 Person : { id : U64, name : Str, age : U8 }
@@ -24,23 +26,25 @@ Person : { id : U64, name : Str, age : U8 }
 people : Table(Person)
 people = Table.public("person").primary_key("id").auto_inc("id")
 
-by_id : UniqueKey(Person, U64)
-by_id = people.unique_key("id")
+# What reducers reach as `ctx.db`.
+Db : { people : Rows(Person), by_id : UniqueKey(Person, U64) }
+
+Ctx : Reducer.Ctx(Db)
+
+tables : Tables(Db)
+tables = { people: people.rows(), by_id: people.unique_key("id") }.Tables
 
 database : Database
-database = {
-	tables: [people.def()],
-	reducers: [Reducer.new("add", add!), Reducer.new("birthday", birthday!)],
-}
+database = tables.reducers([Reducer.new("add", add!), Reducer.new("birthday", birthday!)])
 
-add! : Reducer.Ctx, { name : Str, age : U8 } => Try({}, Str)
-add! = |_, { name, age }|
-	people.insert!({ id: 0, name, age }).map_ok(|_| {}).map_err(|_| "there is such a person")
+add! : Ctx, { name : Str, age : U8 } => Try({}, Str)
+add! = |ctx, { name, age }|
+	ctx.db.people.insert!({ id: 0, name, age }).map_ok(|_| {}).map_err(|_| "there is such a person")
 
-birthday! : Reducer.Ctx, { id : U64 } => Try({}, Str)
-birthday! = |_, { id }|
-	match by_id.find!(id) {
-		Ok(person) => by_id.update!({ ..person, age: person.age + 1 }).map_err(|_| "not updated")
+birthday! : Ctx, { id : U64 } => Try({}, Str)
+birthday! = |ctx, { id }|
+	match ctx.db.by_id.find!(id) {
+		Ok(person) => ctx.db.by_id.update!({ ..person, age: person.age + 1 }).map_err(|_| "not updated")
 		Err(NotFound) => Err("there is no person ${id.to_str()}")
 	}
 ```

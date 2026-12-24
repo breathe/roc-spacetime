@@ -14,4 +14,4 @@ Task : { id : U64, state : State }
 rows : Table(Task)
 rows = Table.public("task")
 
-database = { tables: [rows.def()], reducers: [] }
+database = rows.rows().reducers([])

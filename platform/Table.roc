@@ -1,6 +1,8 @@
 import Bsatn
-import Host
+import Database
+import Rows
 import Key
+import Tables
 import UniqueKey
 
 ## A table whose rows are the record `row`, so its columns are said once, as a Roc type.
@@ -16,26 +18,12 @@ Table(row) := {
 	type : List(U8),
 	columns : List(Bsatn.Column),
 	order : List(Str),
-	defaults : List(Default),
+	defaults : List(Database.Default),
 	primary_key : List(Str),
 	auto_inc : List(Str),
 	unique : List(Str),
 	indexed : List(Str),
 }.{
-
-	Default : { column : Str, value : List(U8) }
-
-	## What the platform is told of a table: the same, without its row's type.
-	Def : {
-		name : Str,
-		is_public : Bool,
-		type : List(U8),
-		defaults : List(Default),
-		primary_key : List(Str),
-		auto_inc : List(Str),
-		unique : List(Str),
-		indexed : List(Str),
-	}
 
 	## A table only the module and the database's owner can read.
 	private : Str -> Table(row)
@@ -127,84 +115,26 @@ Table(row) := {
 		{ ..table, indexed: table.indexed.append(column) }
 	}
 
-	## Finds rows by an indexed column. Its type is the annotation's, and is held to the row's.
-	key : Table(row), Str -> Key(row, column)
-		where [column.parser_for : Bsatn -> (Bsatn.State -> Try({ value : column, rest : Bsatn.State }, Bsatn.Problem))]
-	key = |table, column| {
-		Column : column
-		parse = Column.parser_for(Bsatn.Bsatn)
-		if !table.indexed.contains(column) {
-			crash "${table.name}.${column} has no index: declare it with `index`, `unique` or `primary_key`"
-		}
-		if Table.column_type(table, column) != Bsatn.describe({ what: "The key of `${table.name}.${column}`", part: "field" }, parse).type {
-			crash "the key of ${table.name}.${column} is not of the column's type"
-		}
-		{ table: table.name, index: "${table.name}_${column}_idx_btree", order: table.order }
+	## All of the table, for reducers to read and insert into.
+	rows : Table(row) -> Tables(Rows(row))
+	rows = |table| {
+		filled = table.columns.map_with_index(|{ name, .. }, at| if (table.auto_inc.contains(name)) [at.to_u8_wrap()] else []).join()
+		Tables.one(Rows.new({ name: table.name, type: table.type, order: table.order, auto_inc: filled }), def_of(table))
 	}
 
-	unique_key : Table(row), Str -> UniqueKey(row, column)
+	## Finds rows by an indexed column. Its type is the annotation's, and is held to the row's.
+	key : Table(row), Str -> Tables(Key(row, column))
+		where [column.parser_for : Bsatn -> (Bsatn.State -> Try({ value : column, rest : Bsatn.State }, Bsatn.Problem))]
+	key = |table, column| Tables.one(key_of(table, column), def_of(table))
+
+	unique_key : Table(row), Str -> Tables(UniqueKey(row, column))
 		where [column.parser_for : Bsatn -> (Bsatn.State -> Try({ value : column, rest : Bsatn.State }, Bsatn.Problem))]
 	unique_key = |table, column| {
 		if !table.unique.contains(column) {
 			crash "${table.name}.${column} is not unique: declare it with `unique` or `primary_key`"
 		}
-		{ key: Table.key(table, column), table: table.name, index: "${table.name}_${column}_idx_btree", order: table.order }
-	}
-
-	## The row as it was stored, with what `auto_inc` gave it.
-	insert! : Table(row), row => Try(row, [AlreadyExists])
-		where [
-			row.encoder_for : Bsatn -> (row, Bsatn.Out -> Try(Bsatn.Out, [])),
-			row.parser_for : Bsatn -> (Bsatn.State -> Try({ value : row, rest : Bsatn.State }, Bsatn.Problem)),
-		]
-	insert! = |table, row| {
-		positions = table.columns.map_with_index(|{ name, .. }, at| if (table.auto_inc.contains(name)) [at.to_u8_wrap()] else []).join()
-		stored = Host.table_insert!(table.name, Bsatn.to_bytes(row, table.order), table.type, positions)
-		if stored.code == 0 {
-			match Bsatn.from_bytes(stored.row, table.order) {
-				Ok(value) => Ok(value)
-				Err(_) => {
-					crash "the row stored in ${table.name} is not of its type"
-				}
-			}
-		} else {
-			Err(AlreadyExists)
-		}
-	}
-
-	## Every row, in no promised order.
-	all! : Table(row) => List(row)
-		where [row.parser_for : Bsatn -> (Bsatn.State -> Try({ value : row, rest : Bsatn.State }, Bsatn.Problem))]
-	all! = |table|
-		match Bsatn.all_from_bytes(Host.table_scan!(table.name), table.order) {
-			Ok(rows) => rows
-			Err(_) => {
-				crash "the rows of ${table.name} are not of its type"
-			}
-		}
-
-	count! : Table(row) => U64
-	count! = |table| Host.table_count!(table.name)
-
-	## For the module's list of tables, whose items must be of one type.
-	def : Table(row) -> Def
-	def = |table| {
-		match table.defaults.find_first(|{ column, .. }| table.unique.contains(column) or table.auto_inc.contains(column)) {
-			Ok({ column, .. }) => {
-				crash "${table.name}.${column} is unique or auto_inc, so it cannot have a default"
-			}
-			Err(NotFound) => {}
-		}
-		{
-			name: table.name,
-			is_public: table.is_public,
-			type: table.type,
-			defaults: table.defaults,
-			primary_key: table.primary_key,
-			auto_inc: table.auto_inc,
-			unique: table.unique,
-			indexed: table.indexed,
-		}
+		found = key_of(table, column)
+		Tables.one(UniqueKey.new({ key: found, table: table.name, index: "${table.name}_${column}_idx_btree", order: table.order }), def_of(table))
 	}
 
 	column_type : Table(row), Str -> List(U8)
@@ -215,4 +145,40 @@ Table(row) := {
 				crash "${table.name} has no column ${column}"
 			}
 		}
+}
+
+# Outside the type, so that an app cannot call it: a key reaches a reducer only by `ctx.db`.
+key_of : Table(row), Str -> Key(row, column)
+	where [column.parser_for : Bsatn -> (Bsatn.State -> Try({ value : column, rest : Bsatn.State }, Bsatn.Problem))]
+key_of = |table, column| {
+	Column : column
+	parse = Column.parser_for(Bsatn.Bsatn)
+	if !table.indexed.contains(column) {
+		crash "${table.name}.${column} has no index: declare it with `index`, `unique` or `primary_key`"
+	}
+	if Table.column_type(table, column) != Bsatn.describe({ what: "The key of `${table.name}.${column}`", part: "field" }, parse).type {
+		crash "the key of ${table.name}.${column} is not of the column's type"
+	}
+	Key.new({ index: "${table.name}_${column}_idx_btree", order: table.order })
+}
+
+# What the platform is told of a table: the same, without its row's type.
+def_of : Table(row) -> Database.Def
+def_of = |table| {
+	match table.defaults.find_first(|{ column, .. }| table.unique.contains(column) or table.auto_inc.contains(column)) {
+		Ok({ column, .. }) => {
+			crash "${table.name}.${column} is unique or auto_inc, so it cannot have a default"
+		}
+		Err(NotFound) => {}
+	}
+	{
+		name: table.name,
+		is_public: table.is_public,
+		type: table.type,
+		defaults: table.defaults,
+		primary_key: table.primary_key,
+		auto_inc: table.auto_inc,
+		unique: table.unique,
+		indexed: table.indexed,
+	}
 }

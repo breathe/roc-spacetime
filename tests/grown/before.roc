@@ -4,7 +4,9 @@ app [database] { stdb: platform "../../platform/main.roc" }
 import stdb.Key
 import stdb.Log
 import stdb.Reducer
+import stdb.Rows
 import stdb.Table
+import stdb.Tables
 import stdb.UniqueKey
 import stdb.Variants
 
@@ -22,23 +24,24 @@ states = ["Waiting", "Open"]
 tasks : Table(Task)
 tasks = Table.public("task").columns(["name", "id", "state"]).primary_key("id").index("name")
 
-by_id : UniqueKey(Task, U64)
-by_id = tasks.unique_key("id")
+Db : { tasks : Rows(Task), by_id : UniqueKey(Task, U64), by_name : Key(Task, Str) }
 
-by_name : Key(Task, Str)
-by_name = tasks.key("name")
+Ctx : Reducer.Ctx(Db)
 
-database = { tables: [tasks.def()], reducers: [Reducer.new("put", put!), Reducer.new("say", say!)] }
+tables : Tables(Db)
+tables = { tasks: tasks.rows(), by_id: tasks.unique_key("id"), by_name: tasks.key("name") }.Tables
 
-put! : Reducer.Ctx, { id : U64, state : State } => Try({}, Str)
-put! = |_, { id, state }| {
-	_ = by_id.delete!(id)
-	tasks.insert!({ id, name: "a task", state }).map_ok(|_| {}).map_err(|_| "taken")
+database = tables.reducers([Reducer.new("put", put!), Reducer.new("say", say!)])
+
+put! : Ctx, { id : U64, state : State } => Try({}, Str)
+put! = |ctx, { id, state }| {
+	_ = ctx.db.by_id.delete!(id)
+	ctx.db.tasks.insert!({ id, name: "a task", state }).map_ok(|_| {}).map_err(|_| "taken")
 }
 
-say! : Reducer.Ctx, {} => Try({}, Str)
-say! = |_, {}| {
-	for task in by_name.filter!("a task") {
+say! : Ctx, {} => Try({}, Str)
+say! = |ctx, {}| {
+	for task in ctx.db.by_name.filter!("a task") {
 		Log.info!(told(task))
 	}
 	Ok({})

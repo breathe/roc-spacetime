@@ -1,0 +1,27 @@
+app [database] { stdb: platform "../../platform/main.roc" }
+
+import stdb.Reducer
+import stdb.Rows
+import stdb.Table
+import stdb.Tables
+
+# Refused: the reducer uses `tallies`, which neither `Db` nor `tables` has.
+Note : { id : U64, text : Str }
+
+Tally : { id : U64, total : U64 }
+
+notes : Table(Note)
+notes = Table.public("note").primary_key("id")
+
+tallies : Table(Tally)
+tallies = Table.public("tally").primary_key("id")
+
+Db : { notes : Rows(Note), drafts : Rows(Note) }
+
+tables : Tables(Db)
+tables = { notes: notes.rows(), drafts: notes.rows() }.Tables
+
+database = tables.reducers([Reducer.new("count", count!)])
+
+count! : Reducer.Ctx(Db), {} => Try({}, Str)
+count! = |ctx, {}| if (ctx.db.tallies.count!() > 0) Ok({}) else Err("none")

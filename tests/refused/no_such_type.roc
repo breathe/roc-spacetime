@@ -9,4 +9,4 @@ Price : { id : U64, amount : Dec }
 prices : Table(Price)
 prices = Table.public("price")
 
-database = { tables: [prices.def()], reducers: [] }
+database = prices.rows().reducers([])

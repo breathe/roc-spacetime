@@ -33,14 +33,19 @@ Gaps between the current implementation and [design.md](design.md).
 - Reducer arguments are ordered alphabetically, so adding a new argument can shift the
   positions expected by existing clients.
 
-## Compile-time checks and runtime errors
+## Compile-time checks
 
 - A mistake in a definition the app does not annotate can be reported at the platform's own
   `described` constant rather than the app's line, though the message still names the table or
   reducer. Annotating it (`database : Database`) gives the line. **After** Roc evaluates
   unannotated constants that contain functions (roc-lang/roc#14810), that will not be needed.
-- **A table that reducers use but `database` does not list is only caught at runtime:** the
-  module builds and publishes, and the first call that touches the table fails with
-  `No such table` in the log. The platform cannot see which tables a reducer's body uses.
 - A mistake in a reducer that `database` does not list may not be reported. Such a reducer is
   not part of the module, so nothing can call it.
+
+## Reaching tables through the context
+
+- An app with one table and no keys cannot use `{ ... }.Tables`, because Roc does not support a
+  record builder with one field yet. It writes `tables = notes.rows()`, and `ctx.db` is the
+  table itself. **After** Roc supports it, such an app can look like any other.
+- `Rows.new`, `Key.new`, and `UniqueKey.new` are meant for the platform's own modules, but an
+  app can call them and so make a handle to a table the module does not declare.

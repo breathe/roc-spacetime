@@ -8,4 +8,4 @@ Person : { id : U64, age : U8 }
 rows : Table(Person)
 rows = Table.public("person").default("age", "old")
 
-database = { tables: [rows.def()], reducers: [] }
+database = rows.rows().reducers([])

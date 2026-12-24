@@ -3,7 +3,11 @@ import Host
 
 ## An index on one column of a table: how rows are found without reading them all. Made by
 ## `Table.key` or `Table.unique_key`.
-Key(row, column) := { table : Str, index : Str, order : List(Str) }.{
+Key(row, column) :: { index : Str, order : List(Str) }.{
+
+	## For the platform's own modules.
+	new : { index : Str, order : List(Str) } -> Key(row, column)
+	new = |{ index, order }| { index, order }
 
 	## Every row whose column is `value`.
 	filter! : Key(row, column), column => List(row)

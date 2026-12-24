@@ -3,7 +3,9 @@ app [database] { stdb: platform "../../platform/main.roc" }
 import stdb.Database
 import stdb.Log
 import stdb.Reducer
+import stdb.Rows
 import stdb.Table
+import stdb.Tables
 import stdb.Timestamp
 import stdb.UniqueKey
 import stdb.Variants
@@ -28,26 +30,27 @@ people =
 		.auto_inc("id")
 		.index("name")
 
-by_id : UniqueKey(Person, U64)
-by_id = people.unique_key("id")
+Db : { people : Rows(Person), by_id : UniqueKey(Person, U64) }
+
+Ctx : Reducer.Ctx(Db)
+
+tables : Tables(Db)
+tables = { people: people.rows(), by_id: people.unique_key("id") }.Tables
 
 database : Database
-database = {
-	tables: [people.def()],
-	reducers: [
-		Reducer.new("add", add!),
-		Reducer.new("ban", ban!),
-		Reducer.new("birthday", birthday!),
-		Reducer.new("remove", remove!),
-	],
-}
+database = tables.reducers([
+	Reducer.new("add", add!),
+	Reducer.new("ban", ban!),
+	Reducer.new("birthday", birthday!),
+	Reducer.new("remove", remove!),
+])
 
-add! : Reducer.Ctx, { name : Str, age : U8 } => Try({}, Str)
+add! : Ctx, { name : Str, age : U8 } => Try({}, Str)
 add! = |ctx, { name, age }| {
 	if name.is_empty() {
 		return Err("a person needs a name")
 	}
-	match people.insert!({ id: 0, name, age, added: ctx.at, standing: Standing.Member }) {
+	match ctx.db.people.insert!({ id: 0, name, age, added: ctx.at, standing: Standing.Member }) {
 		Ok(person) => {
 			Log.info!("${ctx.sender.to_str()} added ${person.name} as ${person.id.to_str()}")
 			Ok({})
@@ -56,20 +59,20 @@ add! = |ctx, { name, age }| {
 	}
 }
 
-birthday! : Reducer.Ctx, { id : U64 } => Try({}, Str)
-birthday! = |_, { id }|
-	match by_id.find!(id) {
+birthday! : Ctx, { id : U64 } => Try({}, Str)
+birthday! = |ctx, { id }|
+	match ctx.db.by_id.find!(id) {
 		Ok({ standing: Standing.Banned(why), .. }) => Err("no birthday for who is banned: ${why}")
-		Ok(person) => by_id.update!({ ..person, age: person.age + 1 }).map_err(|_| "the person could not be updated")
+		Ok(person) => ctx.db.by_id.update!({ ..person, age: person.age + 1 }).map_err(|_| "the person could not be updated")
 		Err(NotFound) => Err("there is no person ${id.to_str()}")
 	}
 
-ban! : Reducer.Ctx, { id : U64, why : Str } => Try({}, Str)
-ban! = |_, { id, why }|
-	match by_id.find!(id) {
-		Ok(person) => by_id.update!({ ..person, standing: Standing.Banned(why) }).map_err(|_| "the person could not be updated")
+ban! : Ctx, { id : U64, why : Str } => Try({}, Str)
+ban! = |ctx, { id, why }|
+	match ctx.db.by_id.find!(id) {
+		Ok(person) => ctx.db.by_id.update!({ ..person, standing: Standing.Banned(why) }).map_err(|_| "the person could not be updated")
 		Err(NotFound) => Err("there is no person ${id.to_str()}")
 	}
 
-remove! : Reducer.Ctx, { id : U64 } => Try({}, Str)
-remove! = |_, { id }| if (by_id.delete!(id)) Ok({}) else Err("there is no person ${id.to_str()}")
+remove! : Ctx, { id : U64 } => Try({}, Str)
+remove! = |ctx, { id }| if (ctx.db.by_id.delete!(id)) Ok({}) else Err("there is no person ${id.to_str()}")

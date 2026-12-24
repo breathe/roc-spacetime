@@ -29,3 +29,7 @@ refused union_without_an_order 'Table `task`, column `state`: a union here has n
 refused no_such_tag 'Table `task`, column `state`: "Dune" is in a union'"'"'s tag order, but the union has no such tag.'
 refused tag_twice 'Table `task`, column `state`: "Open" is listed twice in a union'"'"'s tag order.'
 refused argument_without_an_order 'Reducer `close_task`, argument `state`: a union here has no tag order.'
+refused table_not_from_ctx "This count! method is being called on a value whose type doesn't have that"
+refused table_not_in_db 'This record does not have a field named tallies.'
+refused table_not_in_tables 'This record is missing the field: tallies'
+refused table_in_two_ways 'table note is defined in two ways'

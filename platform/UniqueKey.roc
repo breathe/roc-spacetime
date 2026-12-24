@@ -3,7 +3,11 @@ import Host
 import Key
 
 ## A `Key` on a column no two rows share, so it can also say which row to replace.
-UniqueKey(row, column) := { key : Key(row, column), table : Str, index : Str, order : List(Str) }.{
+UniqueKey(row, column) :: { key : Key(row, column), table : Str, index : Str, order : List(Str) }.{
+
+	## For the platform's own modules.
+	new : { key : Key(row, column), table : Str, index : Str, order : List(Str) } -> UniqueKey(row, column)
+	new = |{ key, table, index, order }| { key, table, index, order }
 
 	find! : UniqueKey(row, column), column => Try(row, [NotFound])
 		where [

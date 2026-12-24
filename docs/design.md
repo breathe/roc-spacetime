@@ -42,7 +42,7 @@ names:
 - **Nested records inside a row** stay in alphabetical order. SpacetimeDB does not allow
   adding fields to nested records in existing tables, so custom ordering would add no benefit.
 
-## Compile-time checks and runtime errors
+## Compile-time checks
 
 A mistake in how an app describes its database is an error from `roc check`, however the app is
 written. There are two layers:
@@ -58,7 +58,25 @@ written. There are two layers:
 
 The second layer only works if Roc evaluates the check, and it can skip a constant the app has
 not annotated. So the platform builds the module's description from `database` in a constant of
-its own. That covers everything `database` lists, and nothing it does not.
+its own. That covers everything in `database`, and nothing that is left out of it.
+
+## Reaching tables through the context
+
+A reducer uses a table through its context, as `ctx.db`, like in SpacetimeDB's own languages.
+The definition of a table (`Table`) has no operations that read or write it. Those belong to
+`Rows`, `Key`, and `UniqueKey`, which an app can only combine with the record builder
+`{ ... }.Tables`. The builder makes the record that becomes `ctx.db` and, from the same parts,
+the list of tables the module declares.
+
+So the two cannot disagree: a reducer that uses a table the module does not declare is a type
+error. If tables were global values and `database` listed them separately, a forgotten table
+would only show when a reducer first used it, because the platform cannot see what a reducer's
+body does.
+
+Whether keys sit beside their tables (`ctx.db.note_by_id`) or under them
+(`ctx.db.notes.by_id`) is up to the app, because a builder can contain other builders.
+
+## Runtime errors
 
 At runtime, bugs that should never happen in a valid module (such as a missing table or a row
 that fails to decode) trap the reducer with a log message instead of forcing app code to

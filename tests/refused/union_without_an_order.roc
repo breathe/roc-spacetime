@@ -8,4 +8,4 @@ Task : { id : U64, state : [Open, Done] }
 rows : Table(Task)
 rows = Table.public("task")
 
-database = { tables: [rows.def()], reducers: [] }
+database = rows.rows().reducers([])

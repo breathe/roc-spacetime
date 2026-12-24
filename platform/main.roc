@@ -2,7 +2,7 @@ platform "roc-spacetime"
 	requires {
 		database : Database
 	}
-	exposes [Bsatn, Database, Identity, Key, Log, Option, Reducer, Table, Timestamp, UniqueKey, Variants]
+	exposes [Bsatn, Database, Identity, Key, Log, Option, Reducer, Rows, Table, Tables, Timestamp, UniqueKey, Variants]
 	packages {}
 	provides {
 		"roc_call_reducer": call_reducer_for_host!,
@@ -36,7 +36,9 @@ import Key
 import Log
 import Option
 import Reducer
+import Rows
 import Table
+import Tables
 import Timestamp
 import UniqueKey
 import Variants
@@ -60,7 +62,7 @@ call_reducer_for_host! = |call_bytes, args| {
 	match call {
 		Ok({ at, connection, reducer, sender }) =>
 			match database.reducers.get(reducer.to_u64()) {
-				Ok(found) => Reducer.call!(found, { at, connection, sender }, args)
+				Ok(found) => Reducer.call!(found, { at, connection, db: {}, sender }, args)
 				Err(OutOfBounds) => Err("the module has no reducer number ${reducer.to_str()}")
 			}
 		Err(_) => Err("the host's call could not be read")
