@@ -1,5 +1,6 @@
 app [database] { stdb: platform "../../platform/main.roc" }
 
+import stdb.Database
 import stdb.Log
 import stdb.Reducer
 import stdb.Table
@@ -30,7 +31,7 @@ people =
 by_id : UniqueKey(Person, U64)
 by_id = people.unique_key("id")
 
-database : { tables : List(Table.Def), reducers : List(Reducer) }
+database : Database
 database = {
 	tables: [people.def()],
 	reducers: [

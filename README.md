@@ -14,6 +14,7 @@ for how the platform is designed.
 ```roc
 app [database] { stdb: platform "../../platform/main.roc" }
 
+import stdb.Database
 import stdb.Reducer
 import stdb.Table
 import stdb.UniqueKey
@@ -26,6 +27,7 @@ people = Table.public("person").primary_key("id").auto_inc("id")
 by_id : UniqueKey(Person, U64)
 by_id = people.unique_key("id")
 
+database : Database
 database = {
 	tables: [people.def()],
 	reducers: [Reducer.new("add", add!), Reducer.new("birthday", birthday!)],

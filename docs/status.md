@@ -35,6 +35,7 @@ Gaps between the current implementation and [design.md](design.md).
 
 ## Compile-time checks and runtime errors
 
-- A mistake in a definition the app does not annotate is reported at the platform's own
+- A mistake in a definition the app does not annotate can be reported at the platform's own
   `described` constant rather than the app's line, though the message still names the table or
-  reducer. Annotating `database`, as the examples do, gives the line.
+  reducer. Annotating it (`database : Database`) gives the line. **After** Roc evaluates
+  unannotated constants that contain functions (roc-lang/roc#14810), that will not be needed.

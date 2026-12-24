@@ -1,8 +1,8 @@
 platform "roc-spacetime"
 	requires {
-		database : { tables : List(Table.Def), reducers : List(Reducer) }
+		database : Database
 	}
-	exposes [Bsatn, Identity, Key, Log, Option, Reducer, Table, Timestamp, UniqueKey, Variants]
+	exposes [Bsatn, Database, Identity, Key, Log, Option, Reducer, Table, Timestamp, UniqueKey, Variants]
 	packages {}
 	provides {
 		"roc_call_reducer": call_reducer_for_host!,
@@ -29,6 +29,7 @@ platform "roc-spacetime"
 	}
 
 import Bsatn
+import Database
 import Host
 import Identity
 import Key

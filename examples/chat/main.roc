@@ -1,5 +1,6 @@
 app [database] { stdb: platform "../../platform/main.roc" }
 
+import stdb.Database
 import stdb.Identity
 import stdb.Key
 import stdb.Log
@@ -29,7 +30,7 @@ user_by_identity = users.unique_key("identity")
 messages_by_sender : Key(Message, Identity)
 messages_by_sender = messages.key("sender")
 
-database : { tables : List(Table.Def), reducers : List(Reducer) }
+database : Database
 database = {
 	tables: [users.def(), messages.def()],
 	reducers: [
