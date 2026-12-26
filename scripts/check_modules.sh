@@ -24,7 +24,8 @@ for app in before after out_of_order tag_out_of_order; do
   roc build --target=wasm32 --opt=size --output="$home/$app.wasm" "tests/grown/$app.roc"
 done
 
-stdb start --data-dir "$home/data" --listen-addr "127.0.0.1:$port" --non-interactive >"$home/server.log" 2>&1 &
+# Not by `spacetime start`, which leaves the server running when it is stopped itself.
+spacetimedb-standalone start --data-dir "$home/data" --jwt-key-dir "$home/keys" --listen-addr "127.0.0.1:$port" --non-interactive >"$home/server.log" 2>&1 &
 pid=$!
 for _ in $(seq 100); do
   (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && break
