@@ -9,9 +9,9 @@ import stdb.UniqueKey
 Person : { id : U64, age : U8 }
 
 people : Table(Person)
-people = Table.public("person").primary_key("id")
+people = Table.public("person").primary_key(|row| row.id)
 
 by_id : Tables(UniqueKey(Person, Str))
-by_id = people.unique_key("id")
+by_id = people.unique_key(|row| row.id)
 
 database = by_id.reducers([Reducer.new("find", |ctx, { id }| ctx.db.find!(id).map_ok(|_| {}).map_err(|_| "none"))])

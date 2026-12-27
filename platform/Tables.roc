@@ -39,7 +39,7 @@ Tables(db) :: { db : db, defs : List(Database.Def) }.{
 
 	## The app's database: these tables, and the reducers that change them.
 	reducers : Tables(db), List(Reducer(db)) -> Database
-	reducers = |tables, list| { tables: tables.defs, reducers: list.map(|reducer| Reducer.bind(reducer, tables.db)) }
+	reducers = |tables, list| { tables: tables.defs, reducers: list.map(|reducer| Reducer.bind(reducer, tables.db)), views: [] }
 }
 
 # A builder in a builder, and two parts of one table, which is described once.

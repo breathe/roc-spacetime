@@ -17,14 +17,17 @@ refused() { # module, message
     echo "tests/refused/$1.roc compiled, and must not" >&2
     exit 1
   fi
-  [[ $said == *"$2"* ]] || { printf '%s\ntests/refused/%s.roc was refused for another reason than: %s\n' "$said" "$1" "$2" >&2; exit 1; }
+  # The compiler breaks a long message into lines, not always at the same place.
+  [[ $(tr -s " \n" " " <<<"$said") == *"$2"* ]] || { printf '%s\ntests/refused/%s.roc was refused for another reason than: %s\n' "$said" "$1" "$2" >&2; exit 1; }
   echo "ok    refused: $2"
 }
-refused no_such_column 'person has no column agee'
-refused key_of_another_type "the key of person.id is not of the column's type"
+refused no_such_column 'This record does not have a field named agee'
+refused key_of_another_type "But unique_key needs the first argument to be"
 refused no_such_type 'parse_dec'
+refused column_worked_out "a column is named by reading one field of the row"
+refused view_not_in_sql 'SQL has no `starts_with`'
 refused column_without_a_place "person.columns does not say where name goes"
-refused default_of_another_type "the default of person.age is not of the column's type"
+refused default_of_another_type "This string literal is being used where a non-string type is needed"
 refused tag_without_a_place 'Table `task`, column `state`: the tag Cancelled is missing from its union'"'"'s order.'
 refused no_such_tag 'Table `task`, column `state`: Dune is given a place in a union'"'"'s order, but the union has no such tag.'
 refused tag_twice 'Table `task`, column `state`: the tag Open is given two places in its union'"'"'s order.'

@@ -1,10 +1,12 @@
 import Bsatn
 import Database
+import Filter
 import Rows
 import Shape
 import Key
 import Tables
 import UniqueKey
+import View
 
 ## A table whose rows are the record `row`, so its columns are said once, as a Roc type.
 ##
@@ -72,43 +74,40 @@ Table(row) := {
 	## that is not the last in the alphabet.
 	##
 	## A union may be deeper in the column: it is known by its tags.
-	tags : Table(row), Str, List(Str) -> Table(row)
-	tags = |table, column, names| {
+	tags : Table(row), Code(row -> _column), List(Str) -> Table(row)
+	tags = |table, code, names| {
+		column = Filter.column(code)
 		found = Table.find_column(table, column)
 		if table.defaults.any(|given| given.column == column) {
 			crash "${table.name}.${column} has a default from before its tags had an order: put `tags` before `default`"
 		}
-		shape = Shape.in_order({ what: "Table `${table.name}`, column `${column}`", call: ".tags(\"${column}\", ...)" }, found.shape, names)
+		shape = Shape.in_order({ what: "Table `${table.name}`, column `${column}`", call: ".tags(|row| row.${column}, ...)" }, found.shape, names)
 		{ ..table, columns: table.columns.map(|other| if (other.name == column) { ..other, shape } else other) }
 	}
 
 	## What this column is in rows that were stored before there was such a column.
-	default : Table(row), Str, column -> Table(row)
-		where [
-			column.encoder_for : Bsatn -> (column, Bsatn.Out -> Try(Bsatn.Out, [])),
-			column.parser_for : Bsatn -> (Bsatn.State -> Try({ value : column, rest : Bsatn.State }, Bsatn.Problem)),
-		]
-	default = |table, column, value| {
-		Value : column
+	default : Table(row), Code(row -> column), column -> Table(row)
+		where [column.encoder_for : Bsatn -> (column, Bsatn.Out -> Try(Bsatn.Out, []))]
+	default = |table, code, value| {
+		column = Filter.column(code)
 		found = Table.find_column(table, column)
-		if found.type != Bsatn.describe("The default of `${table.name}.${column}`", Value.parser_for(Bsatn.Bsatn)) {
-			crash "the default of ${table.name}.${column} is not of the column's type"
-		}
 		{ ..table, defaults: table.defaults.append({ column, value: Bsatn.to_bytes(value, found.shape) }) }
 	}
 
 	## No two rows share this column, clients know a row by it, and it is indexed.
-	primary_key : Table(row), Str -> Table(row)
-	primary_key = |table, column| {
+	primary_key : Table(row), Code(row -> _column) -> Table(row)
+	primary_key = |table, code| {
+		column = Filter.column(code)
 		if !table.primary_key.is_empty() {
 			crash "${table.name} has two primary keys"
 		}
-		{ ..Table.unique(table, column), primary_key: [column] }
+		{ ..unique_column(table, column), primary_key: [column] }
 	}
 
 	## A row inserted with 0 in this column is given the next number there.
-	auto_inc : Table(row), Str -> Table(row)
-	auto_inc = |table, column| {
+	auto_inc : Table(row), Code(row -> _column) -> Table(row)
+	auto_inc = |table, code| {
+		column = Filter.column(code)
 		type = Table.find_column(table, column).type
 		# The integer types, I8 to U128.
 		is_integer = match type {
@@ -122,15 +121,12 @@ Table(row) := {
 	}
 
 	## No two rows share this column, and it is indexed.
-	unique : Table(row), Str -> Table(row)
-	unique = |table, column| { ..Table.index(table, column), unique: table.unique.append(column) }
+	unique : Table(row), Code(row -> _column) -> Table(row)
+	unique = |table, code| unique_column(table, Filter.column(code))
 
 	## Rows can be found by this column without reading them all.
-	index : Table(row), Str -> Table(row)
-	index = |table, column| {
-		_ = Table.find_column(table, column)
-		{ ..table, indexed: table.indexed.append(column) }
-	}
+	index : Table(row), Code(row -> _column) -> Table(row)
+	index = |table, code| index_column(table, Filter.column(code))
 
 	## All of the table, for reducers to read and insert into.
 	rows : Table(row) -> Tables(Rows(row))
@@ -139,20 +135,24 @@ Table(row) := {
 		Tables.one(Rows.new({ name: table.name, shape: shape_of(table), auto_inc: filled }), def_of(table))
 	}
 
-	## Finds rows by an indexed column. Its type is the annotation's, and is held to the row's.
-	key : Table(row), Str -> Tables(Key(row, column))
-		where [column.parser_for : Bsatn -> (Bsatn.State -> Try({ value : column, rest : Bsatn.State }, Bsatn.Problem))]
-	key = |table, column| Tables.one(key_of(table, column), def_of(table))
+	## Finds rows by an indexed column.
+	key : Table(row), Code(row -> column) -> Tables(Key(row, column))
+	key = |table, code| Tables.one(key_of(table, Filter.column(code)), def_of(table))
 
-	unique_key : Table(row), Str -> Tables(UniqueKey(row, column))
-		where [column.parser_for : Bsatn -> (Bsatn.State -> Try({ value : column, rest : Bsatn.State }, Bsatn.Problem))]
-	unique_key = |table, column| {
+	unique_key : Table(row), Code(row -> column) -> Tables(UniqueKey(row, column))
+	unique_key = |table, code| {
+		column = Filter.column(code)
 		if !table.unique.contains(column) {
 			crash "${table.name}.${column} is not unique: declare it with `unique` or `primary_key`"
 		}
 		found = key_of(table, column)
 		Tables.one(UniqueKey.new({ key: found, table: table.name, index: "${table.name}_${column}_idx_btree", shape: shape_of(table) }), def_of(table))
 	}
+
+	## A view clients can subscribe to: the rows `keep` is true of. `keep` is a function like any
+	## other, and SpacetimeDB runs it as SQL, so it reads only the rows it has to.
+	view : Table(row), Str, Code.Inlined(row -> Bool) -> View
+	view = |table, name, keep| View.new({ name, table: table.name, sql: Filter.sql(table.name, keep) })
 
 	find_column : Table(row), Str -> Column
 	find_column = |table, wanted|
@@ -168,17 +168,21 @@ Table(row) := {
 shape_of : Table(row) -> Shape
 shape_of = |table| Shape.record(table.columns.map(|{ name, shape, .. }| { name, shape }))
 
+unique_column : Table(row), Str -> Table(row)
+unique_column = |table, column| { ..index_column(table, column), unique: table.unique.append(column) }
+
+index_column : Table(row), Str -> Table(row)
+index_column = |table, column| {
+	_ = Table.find_column(table, column)
+	{ ..table, indexed: table.indexed.append(column) }
+}
+
 # Outside the type, so that an app cannot call it: a key reaches a reducer only by `ctx.db`.
 key_of : Table(row), Str -> Key(row, column)
-	where [column.parser_for : Bsatn -> (Bsatn.State -> Try({ value : column, rest : Bsatn.State }, Bsatn.Problem))]
 key_of = |table, column| {
-	Column : column
 	found = Table.find_column(table, column)
 	if !table.indexed.contains(column) {
 		crash "${table.name}.${column} has no index: declare it with `index`, `unique` or `primary_key`"
-	}
-	if found.type != Bsatn.describe("The key of `${table.name}.${column}`", Column.parser_for(Bsatn.Bsatn)) {
-		crash "the key of ${table.name}.${column} is not of the column's type"
 	}
 	Key.new({ index: "${table.name}_${column}_idx_btree", row: shape_of(table), column: found.shape })
 }

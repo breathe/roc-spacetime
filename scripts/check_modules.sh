@@ -63,6 +63,13 @@ is "a row is deleted" 'only Ada' "$([[ $rows == *Ada* && $rows != *Grace* ]] && 
 is "the inserted row comes back with its number" 'added Ada as 1' "$(logs)"
 call ban 1 '"spam"' >/dev/null
 is "a tag and what it holds are stored" 'no birthday for who is banned: spam' "$(call birthday 1)"
+call add 17 '"Bea"' >/dev/null
+call add 40 '"BOT"' >/dev/null
+call add 18 '"Cy"' >/dev/null
+rows=$(sql 'SELECT name FROM adult')
+is "a view has the rows its function is true of" 'Ada and Cy' "$([[ $rows == *Ada* && $rows == *Cy* && $rows != *Bea* && $rows != *BOT* ]] && echo 'Ada and Cy' || echo "$rows")"
+call birthday 3 >/dev/null
+is "and follows a row that changes" 'Bea' "$(sql 'SELECT name FROM adult')"
 
 publish chat
 is "init runs when a module is published" 'the chat is open' "$(logs)"

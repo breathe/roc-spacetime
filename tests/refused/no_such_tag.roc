@@ -6,6 +6,6 @@ import stdb.Table
 Task : { id : U64, state : [Open, Waiting(U32), Closed(Str), Cancelled] }
 
 tasks : Table(Task)
-tasks = Table.public("task").tags("state", ["Open", "Waiting", "Closed", "Dune"])
+tasks = Table.public("task").tags(|row| row.state, ["Open", "Waiting", "Closed", "Dune"])
 
 database = tasks.rows().reducers([])

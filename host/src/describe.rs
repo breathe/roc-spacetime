@@ -6,6 +6,7 @@ use spacetimedb_lib::db::raw_def::v9::{Lifecycle, TableAccess, btree};
 use spacetimedb_lib::db::raw_def::v10::{RawModuleDefV10, RawModuleDefV10Builder};
 use spacetimedb_lib::de::Deserialize;
 use spacetimedb_lib::sats::{self, AlgebraicType, AlgebraicValue, ProductType};
+use std::collections::BTreeMap;
 
 /// What `roc_describe_module` returns, as BSATN. Fields are in the alphabetical order of
 /// their names, which is the order Roc writes a record's.
@@ -14,6 +15,15 @@ use spacetimedb_lib::sats::{self, AlgebraicType, AlgebraicValue, ProductType};
 pub struct ModuleDesc {
     pub reducers: Vec<ReducerDesc>,
     pub tables: Vec<TableDesc>,
+    pub views: Vec<ViewDesc>,
+}
+
+#[derive(Debug, Deserialize)]
+#[sats(crate = sats)]
+pub struct ViewDesc {
+    pub name: String,
+    /// The table whose rows it has.
+    pub table: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -66,6 +76,7 @@ pub fn module_def(described: &[u8]) -> Result<Vec<u8>, String> {
 
 fn build(desc: ModuleDesc) -> Result<RawModuleDefV10, String> {
     let mut module = RawModuleDefV10Builder::new();
+    let mut rows = BTreeMap::new();
     for table in desc.tables {
         let mut row = product(&table.ty).map_err(|e| format!("the rows of {}: {e}", table.name))?;
         let types: Vec<_> = row.elements.iter().map(|e| e.algebraic_type.clone()).collect();
@@ -89,6 +100,7 @@ fn build(desc: ModuleDesc) -> Result<RawModuleDefV10, String> {
         let defaults = defaults.collect::<Result<Vec<_>, String>>()?;
 
         let ty = module.add_algebraic_type([], pascal(&table.name), row.clone().into(), true);
+        rows.insert(table.name.clone(), ty);
         let mut built = module.build_table(table.name.clone(), ty).with_access(if table.is_public {
             TableAccess::Public
         } else {
@@ -118,6 +130,13 @@ fn build(desc: ModuleDesc) -> Result<RawModuleDefV10, String> {
             Some(event) => module.add_lifecycle_reducer(event, reducer.name.clone(), params),
             None => module.add_reducer(reducer.name.clone(), params),
         }
+    }
+    for (at, view) in desc.views.into_iter().enumerate() {
+        let row =
+            rows.get(&view.table).ok_or_else(|| format!("the view {} is of no table {}", view.name, view.table))?;
+        // What tells SpacetimeDB that the view answers with a query and not with rows.
+        let query = AlgebraicType::product([("__query__", AlgebraicType::Ref(*row))]);
+        module.add_view(view.name, at, true, true, ProductType::unit(), query);
     }
     Ok(module.finish())
 }
@@ -182,6 +201,22 @@ mod tests {
         ProductType::from(fields)
     }
 
+    #[test]
+    fn a_view_answers_with_a_query_of_its_tables_rows() {
+        let mut desc = ModuleDesc {
+            reducers: vec![],
+            tables: vec![table("person", record([("id", AlgebraicType::U64)]))],
+            views: vec![],
+        };
+        desc.views.push(ViewDesc { name: "adult".into(), table: "person".into() });
+        let def = build(desc).unwrap();
+        let row = def.tables().unwrap()[0].product_type_ref;
+        assert_eq!(
+            def.views().unwrap()[0].return_type,
+            AlgebraicType::product([("__query__", AlgebraicType::Ref(row))])
+        );
+    }
+
     fn table(name: &str, row: ProductType) -> TableDesc {
         TableDesc {
             auto_inc: vec![],
@@ -196,7 +231,7 @@ mod tests {
     }
 
     fn built(tables: Vec<TableDesc>) -> Result<RawModuleDefV10, String> {
-        build(ModuleDesc { reducers: vec![], tables })
+        build(ModuleDesc { reducers: vec![], tables, views: vec![] })
     }
 
     #[test]

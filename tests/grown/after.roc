@@ -17,14 +17,14 @@ State : [Open, Waiting(U32), Closed(Str)]
 Change : [Moved(State), Named(Str)]
 
 tasks : Table(Task)
-tasks = Table.public("task").columns(["name", "id", "state", "kind", "log", "effort", "asker"]).tags("state", ["Open", "Waiting", "Closed"]).tags("log", ["Open", "Waiting", "Closed"]).default("effort", 3.U32).default("asker", nobody).primary_key("id").index("name").index("kind")
+tasks = Table.public("task").columns(["name", "id", "state", "kind", "log", "effort", "asker"]).tags(|row| row.state, ["Open", "Waiting", "Closed"]).tags(|row| row.log, ["Open", "Waiting", "Closed"]).default(|row| row.effort, 3.U32).default(|row| row.asker, nobody).primary_key(|row| row.id).index(|row| row.name).index(|row| row.kind)
 
 Db : { tasks : Rows(Task), by_id : UniqueKey(Task, U64), by_name : Key(Task, Str), by_kind : Key(Task, [Chore, Feature]) }
 
 Ctx : Reducer.Ctx(Db)
 
 tables : Tables(Db)
-tables = { tasks: tasks.rows(), by_id: tasks.unique_key("id"), by_name: tasks.key("name"), by_kind: tasks.key("kind") }.Tables
+tables = { tasks: tasks.rows(), by_id: tasks.unique_key(|row| row.id), by_name: tasks.key(|row| row.name), by_kind: tasks.key(|row| row.kind) }.Tables
 
 database = tables.reducers([Reducer.new("put", put!).tags("state", ["Open", "Waiting", "Closed"]), Reducer.new("say", say!)])
 

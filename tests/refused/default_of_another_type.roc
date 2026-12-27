@@ -6,6 +6,6 @@ import stdb.Table
 Person : { id : U64, age : U8 }
 
 rows : Table(Person)
-rows = Table.public("person").default("age", "old")
+rows = Table.public("person").default(|row| row.age, "old")
 
 database = rows.rows().reducers([])

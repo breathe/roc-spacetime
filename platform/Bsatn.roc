@@ -404,7 +404,9 @@ Bsatn := [Bsatn].{
 			if state.depth == 32 {
 				return Err(Endless)
 			}
-			tags = Encoding.ParseTagUnionSpec.tag_names(spec)
+			union : Code.Proxy(a)
+			union = Code.proxy()
+			tags = union_tags(Code.ty_of(union))
 			first = tags.first().map_err(|_| Truncated)?
 			var $last = read(first, Shape.plain, { ..state, depth: state.depth + 1, bytes: append_name(append_u32(state.bytes.append(1), tags.len().to_u32_wrap()), first) })?
 			for tag in tags.drop_first(1) {
@@ -581,3 +583,12 @@ expect {
 	unknown = Bsatn.from_bytes([2], Shape.of(type_of(sample.c)))
 	unknown == Err(BadTag(2))
 }
+
+## A union's tags, in the alphabetical order of their names.
+union_tags : Code.Ty -> List(Str)
+union_tags = |ty|
+	match ty {
+		TagUnion(tags) => tags.map(|{ name, .. }| name)
+		Named(_, _, backing) => union_tags(backing)
+		_ => []
+	}

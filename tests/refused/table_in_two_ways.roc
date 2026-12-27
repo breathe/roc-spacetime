@@ -7,6 +7,6 @@ import stdb.Tables
 Note : { id : U64, text : Str }
 
 notes : Table(Note)
-notes = Table.public("note").primary_key("id")
+notes = Table.public("note").primary_key(|row| row.id)
 
-database = { notes: notes.rows(), others: notes.index("text").rows() }.Tables.reducers([])
+database = { notes: notes.rows(), others: notes.index(|row| row.text).rows() }.Tables.reducers([])

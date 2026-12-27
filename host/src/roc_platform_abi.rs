@@ -1808,6 +1808,9 @@ unsafe extern "C" {
     /// Entrypoint: describe_for_host
     pub fn roc_describe_module() -> RocListWith<u8, false>;
 
+    /// Entrypoint: view_sql_for_host
+    pub fn roc_view_sql(arg0: u32) -> RocStr;
+
 }
 
 const _: () = assert!(core::mem::size_of::<RocOwned<CallReducerForHostResult, CallReducerForHostResultRelease>>() == core::mem::size_of::<CallReducerForHostResult>(), "roc_call_reducer owned result size mismatch");
@@ -1833,6 +1836,19 @@ const _: () = assert!(core::mem::align_of::<RocOwned<RocListWith<u8, false>, Roc
 /// The raw entrypoint and its arguments must satisfy the generated host ABI.
 pub unsafe fn roc_describe_module_owned() -> RocOwned<RocListWith<u8, false>, RocListSpineRelease> {
     let value = unsafe { roc_describe_module() };
+    unsafe { RocOwned::from_raw(value) }
+}
+
+const _: () = assert!(core::mem::size_of::<RocOwned<RocStr, RocStrRelease>>() == core::mem::size_of::<RocStr>(), "roc_view_sql owned result size mismatch");
+const _: () = assert!(core::mem::align_of::<RocOwned<RocStr, RocStrRelease>>() == core::mem::align_of::<RocStr>(), "roc_view_sql owned result alignment mismatch");
+
+/// Owning wrapper for `roc_view_sql`. The returned value is recursively
+/// released on Drop with no runtime descriptor or extra storage.
+///
+/// # Safety
+/// The raw entrypoint and its arguments must satisfy the generated host ABI.
+pub unsafe fn roc_view_sql_owned(arg0: u32) -> RocOwned<RocStr, RocStrRelease> {
+    let value = unsafe { roc_view_sql(arg0) };
     unsafe { RocOwned::from_raw(value) }
 }
 

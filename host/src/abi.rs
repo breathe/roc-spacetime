@@ -3,6 +3,7 @@
 
 use crate::roc_platform_abi::{
     CallReducerForHostResultTag, HostTableInsert, RocHost, RocListWith, RocStr, roc_call_reducer, roc_describe_module,
+    roc_view_sql,
 };
 use crate::{describe, row};
 use spacetimedb_bindings_sys as sys;
@@ -180,6 +181,18 @@ extern "C" fn __call_reducer__(
             HOST_CALL_FAILURE
         }
     }
+}
+
+/// A view's query: `ViewResultHeader::RawSql`, which is a 1 and then the text.
+#[unsafe(no_mangle)]
+extern "C" fn __call_view_anon__(id: usize, _args: BytesSource, out: BytesSink) -> i16 {
+    let sql = taken_str(unsafe { roc_view_sql(id as u32) });
+    let mut header = vec![1];
+    header.extend((sql.len() as u32).to_le_bytes());
+    header.extend(sql.as_bytes());
+    write(out, &header);
+    // What says that a header comes first.
+    2
 }
 
 fn write(sink: BytesSink, mut bytes: &[u8]) {

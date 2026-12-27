@@ -8,6 +8,7 @@ import stdb.Table
 import stdb.Tables
 import stdb.Timestamp
 import stdb.UniqueKey
+import stdb.View
 
 Person : { id : U64, name : Str, age : U8, added : Timestamp, standing : Standing }
 
@@ -17,16 +18,16 @@ people : Table(Person)
 people =
 	Table.public("person")
 		.columns(["id", "name", "age", "added", "standing"])
-		.primary_key("id")
-		.auto_inc("id")
-		.index("name")
+		.primary_key(|row| row.id)
+		.auto_inc(|row| row.id)
+		.index(|row| row.name)
 
 Db : { people : Rows(Person), by_id : UniqueKey(Person, U64) }
 
 Ctx : Reducer.Ctx(Db)
 
 tables : Tables(Db)
-tables = { people: people.rows(), by_id: people.unique_key("id") }.Tables
+tables = { people: people.rows(), by_id: people.unique_key(|row| row.id) }.Tables
 
 database : Database
 database = tables.reducers([
@@ -34,7 +35,17 @@ database = tables.reducers([
 	Reducer.new("ban", ban!),
 	Reducer.new("birthday", birthday!),
 	Reducer.new("remove", remove!),
-])
+]).with_views([adults])
+
+# SpacetimeDB keeps this up to date for the clients that subscribe to it, by running the
+# function below as SQL.
+adults : View
+adults = people.view("adult", is_adult)
+
+is_adult : Person -> Bool
+is_adult = |p| p.age >= 18 and p.name != "BOT"
+
+expect is_adult({ id: 1, name: "Ada", age: 18, added: Timestamp.from_micros(0), standing: Member })
 
 add! : Ctx, { name : Str, age : U8 } => Try({}, Str)
 add! = |ctx, { name, age }| {

@@ -11,10 +11,10 @@ Note : { id : U64, text : Str }
 Tally : { id : U64, total : U64 }
 
 notes : Table(Note)
-notes = Table.public("note").primary_key("id")
+notes = Table.public("note").primary_key(|row| row.id)
 
 tallies : Table(Tally)
-tallies = Table.public("tally").primary_key("id")
+tallies = Table.public("tally").primary_key(|row| row.id)
 
 Db : { notes : Rows(Note), drafts : Rows(Note), tallies : Rows(Tally) }
 

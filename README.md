@@ -1,5 +1,15 @@
 # roc-spacetime
 
+> **This branch is an experiment and does not build with the Roc it pins.** It is the platform
+> on the [`reify` fork of Roc](https://github.com/Karakatiza666/roc/tree/reify), as proposed in
+> [#1](https://github.com/breathe/roc-spacetime/issues/1). `nix/roc.nix` still pins stock Roc,
+> so entering the development shell does not download the fork; to try this, put the fork's
+> `roc` on the `PATH` yourself. It was tested with one built from its source at `5d267c7`.
+>
+> The rest of this page describes `main`. What differs is in
+> [examples/people](examples/people/main.roc): unions are plain Roc unions, columns are named
+> by functions (`|row| row.id`), and a view is a Roc function that SpacetimeDB runs as SQL.
+
 A [Roc](https://roc-lang.org) platform for writing [SpacetimeDB](https://spacetimedb.com)
 modules. Each table's rows are defined as a Roc record, and the compiler derives both their
 binary encoding and their database schema from that type.

@@ -21,10 +21,10 @@ Message : { id : U64, sender : Identity, sent : Timestamp, body : Body }
 Body : { text : Str, tags : List(Str) }
 
 users : Table(User)
-users = Table.public("user").primary_key("identity").unique("name")
+users = Table.public("user").primary_key(|row| row.identity).unique(|row| row.name)
 
 messages : Table(Message)
-messages = Table.public("message").primary_key("id").auto_inc("id").index("sender")
+messages = Table.public("message").primary_key(|row| row.id).auto_inc(|row| row.id).index(|row| row.sender)
 
 Db : {
 	users : Rows(User),
@@ -38,9 +38,9 @@ Ctx : Reducer.Ctx(Db)
 tables : Tables(Db)
 tables = {
 	users: users.rows(),
-	user_by_identity: users.unique_key("identity"),
+	user_by_identity: users.unique_key(|row| row.identity),
 	messages: messages.rows(),
-	messages_by_sender: messages.key("sender"),
+	messages_by_sender: messages.key(|row| row.sender),
 }.Tables
 
 database : Database
