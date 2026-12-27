@@ -93,6 +93,8 @@ call put 2 '{"open": []}' >/dev/null
 call say >/dev/null
 is "clients name a tag, and it is read" '1 waits 7 days' "$(logs)"
 is "a tag that holds nothing too" '2 is open' "$(logs)"
+is "a union in a union in a list is stored" 'moves: to wait 7, to open' "$(logs | grep moves: | sed "s/to open, to wait 7/to wait 7, to open/")"
+is "rows are found by a tag" 'features: 1' "$(logs)"
 is "a column that is not last is refused" 'Reordering table task' "$(regrow out_of_order)"
 is "a tag that is not last is refused" 'renamed variant' "$(regrow tag_out_of_order)"
 is "columns and tags at the end are not" 'Updated database' "$(regrow after)"
@@ -101,5 +103,8 @@ call say >/dev/null
 is "rows from before have the defaults" '1 is waiting 7 days, effort 3, asked by nobody' "$(logs)"
 is "and keep the tags they had" '2 is open, effort 3, asked by nobody' "$(logs)"
 is "new rows have the new tag and columns" '3 is closed as done, effort 5, asked by Ada' "$(logs)"
+is "a tag deeper in a row grows as well" 'to closed as done' "$(logs | grep moves: | tail -1)"
+is "and those from before are read" 'to wait 7' "$(logs | grep moves: | tail -1)"
+is "rows are still found by a tag" 'features: 1' "$(logs | grep features: | tail -1)"
 
 if ((failed)); then logs; exit 1; fi

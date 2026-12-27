@@ -1,9 +1,12 @@
+import Shape
+
 ## BSATN, the binary format SpacetimeDB keeps rows and reducer arguments in, as a Roc
 ## encoding: a type made of the shapes below gets its codec, and its SpacetimeDB type, from
 ## the compiler, so a row is said once, as a Roc record.
 ##
 ## A shape with no method here (`Dec`, a tuple) is refused when the module is compiled. A tag
-## union is read and written once its type says the order of its tags: see `Variants`.
+## union's tags are in the alphabetical order of their names until `Table.tags` or
+## `Reducer.tags` gives them another.
 Bsatn := [Bsatn].{
 
 	## Where a parser is. It either reads a value from `bytes`, or, when `describing`,
@@ -16,33 +19,28 @@ Bsatn := [Bsatn].{
 		bytes : List(U8),
 		at : U64,
 
-		## The columns of the outermost record, in their order, when that is not the alphabetical.
-		order : List(Str),
+		## The shape of the value that comes next. Reading a value leaves it as it was.
+		shape : Shape,
 
-		## The tags of the union that comes next, in their order, and how many unions it is in.
-		tags : List(Str),
+		## The records, unions and lists being parsed, and the position in each.
+		frames : List(Frame),
+
+		## How many unions what is described is in.
 		depth : U64,
-
-		## For each record being parsed, the position of its next field.
-		fields : List(U64),
-
-		## Of the outermost record, when describing: each finished field, and the one begun.
-		columns : List(Column),
-		begun : { name : Str, start : U64 },
 	}
 
-	## What has been written. `order` and `tags` are as in `State`.
-	Out : { bytes : List(U8), order : List(Str), tags : List(Str) }
+	Frame : { shape : Shape, at : U64, count : U64 }
 
-	## A record being written: with an order, its fields are kept until all are there.
-	Fields : { out : Out, order : List(Str), kept : List({ name : Str, bytes : List(U8) }) }
+	## What has been written, and the shape of the value that is written next.
+	Out : { bytes : List(U8), shape : Shape }
 
-	Column : { name : Str, type : List(U8) }
+	## A record being written. When it has a shape, its fields are kept until all are there.
+	Fields : { bytes : List(U8), shape : Shape, kept : List({ name : Str, bytes : List(U8) }) }
 
-	Problem : [Truncated, BadUtf8, BadTag(U8), TrailingBytes, MissingField(Str), BadOrder({ column : Str, order : List(Str), fault : OrderFault }), Endless]
+	## A list or a tag's payloads being written: the shape of each, and how many are.
+	Items : { bytes : List(U8), shape : Shape, count : U64, written : U64 }
 
-	## What is wrong with the order given for a union's tags.
-	OrderFault : [Unordered, NoTag(Str), TagTwice(Str)]
+	Problem : [Truncated, BadUtf8, BadTag(U8), TrailingBytes, MissingField(Str), Endless]
 
 	a.Value :
 		where [
@@ -50,38 +48,37 @@ Bsatn := [Bsatn].{
 			a.parser_for : Bsatn -> (State -> Try({ value : a, rest : State }, Problem)),
 		]
 
-	begin : List(U8), List(Str), Bool -> State
-	begin = |bytes, order, describing| { describing, bytes, at: 0, order, tags: [], depth: 0, fields: [], columns: [], begun: { name: "", start: 0 } }
+	begin : List(U8), Shape, Bool -> State
+	begin = |bytes, shape, describing| { describing, bytes, at: 0, shape, frames: [], depth: 0 }
 
-	## `order` is the order of the columns, or empty for the alphabetical.
-	to_bytes : a, List(Str) -> List(U8)
+	to_bytes : a, Shape -> List(U8)
 		where [a.encoder_for : Bsatn -> (a, Out -> Try(Out, []))]
-	to_bytes = |value, order| {
-		Shape : a
-		encode = Shape.encoder_for(Bsatn.Bsatn)
-		match encode(value, { bytes: [], order, tags: [] }) {
+	to_bytes = |value, shape| {
+		Kind : a
+		encode = Kind.encoder_for(Bsatn.Bsatn)
+		match encode(value, { bytes: [], shape }) {
 			Ok(out) => out.bytes
 		}
 	}
 
 	## One value that is all of `bytes`.
-	from_bytes : List(U8), List(Str) -> Try(a, Problem)
+	from_bytes : List(U8), Shape -> Try(a, Problem)
 		where [a.parser_for : Bsatn -> (State -> Try({ value : a, rest : State }, Problem))]
-	from_bytes = |bytes, order| {
-		Shape : a
-		parse = Shape.parser_for(Bsatn.Bsatn)
-		parsed = parse(Bsatn.begin(bytes, order, False))?
+	from_bytes = |bytes, shape| {
+		Kind : a
+		parse = Kind.parser_for(Bsatn.Bsatn)
+		parsed = parse(Bsatn.begin(bytes, shape, False))?
 		if (parsed.rest.at == bytes.len()) Ok(parsed.value) else Err(TrailingBytes)
 	}
 
 	## Every value in `bytes`, laid end to end: how a scan gives its rows.
-	all_from_bytes : List(U8), List(Str) -> Try(List(a), Problem)
+	all_from_bytes : List(U8), Shape -> Try(List(a), Problem)
 		where [a.parser_for : Bsatn -> (State -> Try({ value : a, rest : State }, Problem))]
-	all_from_bytes = |bytes, order| {
-		Shape : a
-		parse = Shape.parser_for(Bsatn.Bsatn)
+	all_from_bytes = |bytes, shape| {
+		Kind : a
+		parse = Kind.parser_for(Bsatn.Bsatn)
 		var $values = []
-		var $state = Bsatn.begin(bytes, order, False)
+		var $state = Bsatn.begin(bytes, shape, False)
 		while $state.at < bytes.len() {
 			parsed = parse($state)?
 			$values = $values.append(parsed.value)
@@ -90,16 +87,12 @@ Bsatn := [Bsatn].{
 		Ok($values)
 	}
 
-	## The type a parser is for, and its columns when that is a record. When it cannot be
-	## described the build stops, and says so of `what`; a `part` is what a column of it is called.
-	describe : { what : Str, part : Str }, (State -> Try({ value : a, rest : State }, Problem)) -> { type : List(U8), columns : List(Column) }
-	describe = |{ what, part }, parse|
-		match parse(Bsatn.begin([], [], True)) {
-			Ok({ rest, .. }) => { type: rest.bytes, columns: rest.columns }
-			Err(BadOrder({ column, order, fault })) => {
-				place = if (column.is_empty()) what else "${what}, ${part} `${column}`"
-				crash "${place}: ${order_fault(fault, order)}"
-			}
+	## The type a parser is for. When it cannot be described the build stops, and says so of
+	## `what`.
+	describe : Str, (State -> Try({ value : a, rest : State }, Problem)) -> List(U8)
+	describe = |what, parse|
+		match parse(Bsatn.begin([], Shape.plain, True)) {
+			Ok({ rest, .. }) => rest.bytes
 			Err(Endless) => {
 				crash "${what} cannot be described: a type in it contains itself"
 			}
@@ -107,11 +100,6 @@ Bsatn := [Bsatn].{
 				crash "${what} cannot be described: its parser refused an empty value"
 			}
 		}
-
-	## The type of a record with these fields, in this order.
-	record_type : List(Column) -> List(U8)
-	record_type = |columns|
-		columns.fold(append_u32([2], columns.len().to_u32_wrap()), |out, { name, type }| append_name(out, name).concat(type))
 
 	## A value with no parts: read by `read`, or described as the type numbered `variant`.
 	scalar : State, U8, a, (State -> Try({ value : a, rest : State }, Problem)) -> Try({ value : a, rest : State }, Problem)
@@ -144,45 +132,66 @@ Bsatn := [Bsatn].{
 	rename_field = |_, name| name
 
 	encode_record : Out, U64, (Fields, (Fields, Str, (Out -> Try(Out, err)) -> Try(Fields, err)) -> Try(Fields, err)) -> Try(Out, err)
-	encode_record = |out, _, write_fields| {
-		order = out.order
-		written = write_fields(
-			{ out: { ..out, order: [] }, order, kept: [] },
-			|state, name, write_value|
-				if state.order.is_empty() {
-					Ok({ ..state, out: write_value(state.out)? })
-				} else {
-					value = write_value({ bytes: [], order: [], tags: [] })?
-					Ok({ ..state, kept: state.kept.append({ name, bytes: value.bytes }) })
-				},
-		)?
-		bytes = order.fold(
-			written.out.bytes,
-			|all, column|
-				match written.kept.find_first(|{ name, .. }| name == column) {
-					Ok(field) => all.concat(field.bytes)
-					Err(NotFound) => all
-				},
-		)
-		Ok({ ..written.out, bytes })
-	}
-
-	encode_list : Out, U64, (Out, (Out, (Out -> Try(Out, err)) -> Try(Out, err)) -> Try(Out, err)) -> Try(Out, err)
-	encode_list = |out, count, write_items|
-		write_items({ ..out, bytes: append_u32(out.bytes, count.to_u32_wrap()) }, |state, write_value| write_value(state))
-
-	## What `Variants` calls before the encoder Roc derived for the union.
-	encode_tags : List(Str), Out -> Out
-	encode_tags = |tags, out| { ..out, tags }
-
-	encode_tag : Out, Str, U64, (Out, (Out, (Out -> Try(Out, err)) -> Try(Out, err)) -> Try(Out, err)) -> Try(Out, err)
-	encode_tag = |out, tag, _, write_payloads|
-		match out.tags.find_first_index(|name| name == tag) {
-			Ok(position) => write_payloads({ ..out, bytes: out.bytes.append(position.to_u8_wrap()), tags: [] }, |state, write_value| write_value(state))
-			Err(NotFound) => {
-				crash "the tag ${tag} is not in the order of its union's tags"
+	encode_record = |out, _, write_fields|
+		match out.shape {
+			Product(parts) => {
+				written = write_fields(
+					{ bytes: out.bytes, shape: out.shape, kept: [] },
+					|state, name, write_value| {
+						shape = match parts.find_first(|found| found.name == name) {
+							Ok(found) => found.shape
+							Err(NotFound) => Shape.plain
+						}
+						value = write_value({ bytes: [], shape })?
+						Ok({ ..state, kept: state.kept.append({ name, bytes: value.bytes }) })
+					},
+				)?
+				bytes = parts.fold(
+					written.bytes,
+					|all, part|
+						match written.kept.find_first(|{ name, .. }| name == part.name) {
+							Ok(field) => all.concat(field.bytes)
+							Err(NotFound) => all
+						},
+				)
+				Ok({ ..out, bytes })
+			}
+			_ => {
+				written = write_fields(
+					{ bytes: out.bytes, shape: Shape.plain, kept: [] },
+					|state, _, write_value| Ok({ ..state, bytes: write_value({ bytes: state.bytes, shape: Shape.plain })?.bytes }),
+				)?
+				Ok({ ..out, bytes: written.bytes })
 			}
 		}
+
+	encode_list : Out, U64, (Items, (Items, (Out -> Try(Out, err)) -> Try(Items, err)) -> Try(Items, err)) -> Try(Out, err)
+	encode_list = |out, count, write_items| {
+		written = write_items(
+			{ bytes: append_u32(out.bytes, count.to_u32_wrap()), shape: Shape.item(out.shape), count, written: 0 },
+			|state, write_value| Ok({ ..state, bytes: write_value({ bytes: state.bytes, shape: state.shape })?.bytes }),
+		)?
+		Ok({ ..out, bytes: written.bytes })
+	}
+
+	encode_tag : Out, Str, U64, (Items, (Items, (Out -> Try(Out, err)) -> Try(Items, err)) -> Try(Items, err)) -> Try(Out, err)
+	encode_tag = |out, tag, count, write_payloads|
+		match Shape.tags(out.shape).find_first_index(|name| name == tag) {
+			Ok(position) => {
+				written = write_payloads(
+					{ bytes: out.bytes.append(position.to_u8_wrap()), shape: Shape.variant(out.shape, position), count, written: 0 },
+					|state, write_value| {
+						shape = if (state.count == 1) state.shape else Shape.part(state.shape, state.written)
+						Ok({ ..state, bytes: write_value({ bytes: state.bytes, shape })?.bytes, written: state.written + 1 })
+					},
+				)?
+				Ok({ ..out, bytes: written.bytes })
+			}
+			Err(NotFound) => {
+				crash "the tag ${tag} is written where the platform knows of no such tag"
+			}
+		}
+
 	encode_str : Str, Out -> Try(Out, _never)
 	encode_str = |value, out| {
 		bytes = value.to_utf8()
@@ -236,53 +245,41 @@ Bsatn := [Bsatn].{
 	parse_record_start : Bsatn, State -> Try([Counted({ len : U64, rest : State }), Uncounted(State)], Problem)
 	parse_record_start = |_, state| {
 		bytes = if (state.describing) state.bytes.append(2) else state.bytes
-		Ok(Uncounted({ ..state, bytes, fields: state.fields.append(0) }))
+		Ok(Uncounted({ ..state, bytes, frames: state.frames.append({ shape: state.shape, at: 0, count: 0 }) }))
 	}
 
 	## Fields are not named in BSATN, so the next is the next by position.
 	parse_record_field : Bsatn, Encoding.FieldName.FieldNames(shape), State -> Try([Field({ field : Encoding.FieldName(shape), rest : State }), TryField({ name : Str, rest : State }), TryFieldCaseless({ name : Str, rest : State }), Continue(State), Done(State)], Problem)
 	parse_record_field = |_, names, state| {
-		position = state.fields.last() ?? 0
-		outer = state.fields.drop_last(1)
+		{ shape, at, count } = innermost(state)
+		fields = Encoding.FieldName.FieldNames.iter(names)
 		counted =
-			if state.describing and position == 0 {
-				append_u32(state.bytes, Encoding.FieldName.FieldNames.iter(names).fold(0, |n, _| n + 1))
+			if state.describing and at == 0 {
+				append_u32(state.bytes, fields.fold(0, |n, _| n + 1))
 			} else {
 				state.bytes
 			}
-		fields = Encoding.FieldName.FieldNames.iter(names)
 		next =
-			if outer.is_empty() and !state.order.is_empty() {
-				column = state.order.get(position) ?? ""
-				fields.keep_if(|field| Encoding.FieldName.name(field) == column).first()
-			} else {
-				fields.drop_first(position).first()
+			match shape {
+				Product(parts) =>
+					match parts.get(at) {
+						Ok({ name, .. }) => fields.keep_if(|field| Encoding.FieldName.name(field) == name).first()
+						Err(_) => fields.drop_first(at).first()
+					}
+				_ => fields.drop_first(at).first()
 			}
 		match next {
 			Ok(field) => {
-				passed = outer.append(position + 1)
-				if state.describing {
-					name = Encoding.FieldName.name(field)
-					bytes = append_name(counted, name)
-					begun = if (outer.is_empty()) { name, start: bytes.len() } else state.begun
-					Ok(Field({ field, rest: { ..state, bytes, fields: passed, begun } }))
-				} else {
-					Ok(Field({ field, rest: { ..state, fields: passed } }))
-				}
+				bytes = if (state.describing) append_name(counted, Encoding.FieldName.name(field)) else counted
+				frames = state.frames.drop_last(1).append({ shape, at: at + 1, count })
+				Ok(Field({ field, rest: { ..state, bytes, frames, shape: Shape.part(shape, at) } }))
 			}
-			Err(_) => Ok(Done({ ..state, bytes: counted, fields: outer }))
+			Err(_) => Ok(Done({ ..state, bytes: counted, shape, frames: state.frames.drop_last(1) }))
 		}
 	}
 
 	parse_record_after_field : Bsatn, State -> Try([Continue(State), Done(State)], Problem)
-	parse_record_after_field = |_, state|
-		if state.describing and state.fields.len() == 1 {
-			{ name, start } = state.begun
-			type = state.bytes.sublist({ start, len: state.bytes.len() - start })
-			Ok(Continue({ ..state, columns: state.columns.append({ name, type }) }))
-		} else {
-			Ok(Continue(state))
-		}
+	parse_record_after_field = |_, state| Ok(Continue(state))
 
 	skip_record_field : Bsatn, State -> Try(State, Problem)
 	skip_record_field = |_, state| Ok(state)
@@ -294,15 +291,27 @@ Bsatn := [Bsatn].{
 	parse_list_start : Bsatn, State -> Try([Counted({ len : U64, rest : State }), Uncounted(State)], Problem)
 	parse_list_start = |encoding, state|
 		if state.describing {
-			# Inside a list no field is a column, whatever records its items are.
-			Ok(Counted({ len: 1, rest: { ..state, bytes: state.bytes.append(3) } }))
+			Ok(Uncounted({ ..state, bytes: state.bytes.append(3), frames: state.frames.append({ shape: state.shape, at: 0, count: 1 }) }))
 		} else {
 			len = Bsatn.parse_u32(encoding, state)?
-			Ok(Counted({ len: len.value.to_u64(), rest: len.rest }))
+			match state.shape {
+				Items(_) => Ok(Uncounted({ ..len.rest, frames: state.frames.append({ shape: state.shape, at: 0, count: len.value.to_u64() }) }))
+				# The shape is the same before and after each item, so there is nothing to keep.
+				_ => Ok(Counted({ len: len.value.to_u64(), rest: len.rest }))
+			}
 		}
 
+	## Asked only of a list whose length was not given above.
 	parse_list_next : Bsatn, State -> Try([Item(State), Done(State)], Problem)
-	parse_list_next = |_, state| Ok(Item(state))
+	parse_list_next = |_, state| {
+		{ shape, at, count } = innermost(state)
+		frames = state.frames.drop_last(1)
+		if at == count {
+			Ok(Done({ ..state, shape, frames }))
+		} else {
+			Ok(Item({ ..state, shape: Shape.item(shape), frames: frames.append({ shape, at: at + 1, count }) }))
+		}
+	}
 
 	parse_list_after_item : Bsatn, State -> Try([Continue(State), Done(State)], Problem)
 	parse_list_after_item = |_, state| Ok(Continue(state))
@@ -375,48 +384,41 @@ Bsatn := [Bsatn].{
 	parse_f64 : Bsatn, State -> Try({ value : F64, rest : State }, Problem)
 	parse_f64 = |_, described| Bsatn.scalar(described, 19, 0, |state| Bsatn.fixed(state, 8, |bytes, at| Ok(F64.from_bits(U64.from_le_bytes(bytes, at)?))))
 
-	## What `Variants` calls before the parser Roc derived for the union.
-	parse_tags : List(Str), State -> State
-	parse_tags = |tags, state| { ..state, tags }
-
 	## Describing asks for each tag in turn, and answers with the last.
 	parse_tag_union : Bsatn, Encoding.ParseTagUnionSpec(a, Bsatn, State, Problem), State -> Try({ value : a, rest : State }, Problem)
-	parse_tag_union = |encoding, spec, before| {
-		tags = before.tags
-		state = { ..before, tags: [] }
-		bad_order = |fault| BadOrder({ column: before.begun.name, order: tags, fault })
-		read = |tag, from|
+	parse_tag_union = |encoding, spec, state| {
+		read = |tag, payload, from|
 			Encoding.ParseTagUnionSpec.parse(
 				spec,
 				{
 					tag,
 					encoding,
-					state: from,
+					state: { ..from, shape: payload },
 					start_payloads: Bsatn.start_payloads,
 					next_payload: Bsatn.next_payload,
-					finish_payloads: |rest, _| Ok(rest),
-					missing: bad_order(NoTag(tag)),
+					finish_payloads: Bsatn.finish_payloads,
+					missing: Truncated,
 				},
 			)
 		if state.describing {
 			if state.depth == 32 {
 				return Err(Endless)
 			}
-			first = tags.first().map_err(|_| bad_order(Unordered))?
-			var $seen = [first]
-			var $last = read(first, { ..state, depth: state.depth + 1, bytes: append_name(append_u32(state.bytes.append(1), tags.len().to_u32_wrap()), first) })?
+			tags = Encoding.ParseTagUnionSpec.tag_names(spec)
+			first = tags.first().map_err(|_| Truncated)?
+			var $last = read(first, Shape.plain, { ..state, depth: state.depth + 1, bytes: append_name(append_u32(state.bytes.append(1), tags.len().to_u32_wrap()), first) })?
 			for tag in tags.drop_first(1) {
-				if $seen.contains(tag) {
-					return Err(bad_order(TagTwice(tag)))
-				}
-				$seen = $seen.append(tag)
-				$last = read(tag, { ..$last.rest, bytes: append_name($last.rest.bytes, tag) })?
+				$last = read(tag, Shape.plain, { ..$last.rest, bytes: append_name($last.rest.bytes, tag) })?
 			}
 			Ok({ value: $last.value, rest: { ..$last.rest, depth: state.depth } })
 		} else {
 			position = Bsatn.parse_u8(encoding, state)?
-			match tags.get(position.value.to_u64()) {
-				Ok(tag) => read(tag, position.rest)
+			at = position.value.to_u64()
+			match Shape.tags(state.shape).get(at) {
+				Ok(tag) => {
+					found = read(tag, Shape.variant(state.shape, at), position.rest)?
+					Ok({ value: found.value, rest: { ..found.rest, shape: state.shape } })
+				}
 				Err(_) => Err(BadTag(position.value))
 			}
 		}
@@ -424,21 +426,28 @@ Bsatn := [Bsatn].{
 
 	## A tag has one value in SpacetimeDB: nothing, the payload, or a record of the payloads.
 	start_payloads : State, U64 -> Try(State, Problem)
-	start_payloads = |state, count|
-		if !state.describing or count == 1 {
-			Ok(state)
-		} else {
+	start_payloads = |state, count| {
+		frames = state.frames.append({ shape: state.shape, at: 0, count })
+		if count == 1 {
+			Ok({ ..state, frames })
+		} else if state.describing {
 			record = append_u32(state.bytes.append(2), count.to_u32_wrap())
-			Ok({ ..state, bytes: if (count == 0) record else append_name(record, "_0") })
+			Ok({ ..state, frames, bytes: if (count == 0) record else append_name(record, "_0") })
+		} else {
+			Ok({ ..state, frames, shape: Shape.part(state.shape, 0) })
 		}
+	}
 
 	next_payload : State, U64, U64 -> Try(State, Problem)
 	next_payload = |state, index, _|
 		if state.describing {
 			Ok({ ..state, bytes: append_name(state.bytes, "_${index.to_str()}") })
 		} else {
-			Ok(state)
+			Ok({ ..state, shape: Shape.part(innermost(state).shape, index) })
 		}
+
+	finish_payloads : State, U64 -> Try(State, Problem)
+	finish_payloads = |state, _| Ok({ ..state, shape: innermost(state).shape, frames: state.frames.drop_last(1) })
 
 	## What the platform's own types are made of. SpacetimeDB knows an identity and a time by
 	## a record with one field of a reserved name, and an optional value by its variants' names.
@@ -465,7 +474,7 @@ Bsatn := [Bsatn].{
 		}
 
 	encode_option : Bool, Out -> Try(Out, _never)
-	encode_option = |is_some, out| Ok({ ..out, bytes: out.bytes.append(if (is_some) 0 else 1) })
+	encode_option = |is_some, out| Ok({ bytes: out.bytes.append(if (is_some) 0 else 1), shape: Shape.variant(out.shape, 0) })
 
 	## Whether a value follows.
 	parse_option_start : Bsatn, State -> Try({ value : Bool, rest : State }, Problem)
@@ -475,7 +484,7 @@ Bsatn := [Bsatn].{
 		} else {
 			variant = Bsatn.parse_u8(encoding, state)?
 			match variant.value {
-				0 => Ok({ value: True, rest: variant.rest })
+				0 => Ok({ value: True, rest: { ..variant.rest, shape: Shape.variant(state.shape, 0), frames: state.frames.append({ shape: state.shape, at: 0, count: 1 }) } })
 				1 => Ok({ value: False, rest: variant.rest })
 				other => Err(BadTag(other))
 			}
@@ -486,9 +495,12 @@ Bsatn := [Bsatn].{
 		if state.describing {
 			Ok({ ..state, bytes: append_u32(append_name(state.bytes, "none").append(2), 0) })
 		} else {
-			Ok(state)
+			Ok({ ..state, shape: innermost(state).shape, frames: state.frames.drop_last(1) })
 		}
 }
+
+innermost : Bsatn.State -> Bsatn.Frame
+innermost = |state| state.frames.last() ?? { shape: Shape.plain, at: 0, count: 0 }
 
 append_le : List(U8), U128, U64 -> List(U8)
 append_le = |out, value, len| {
@@ -516,46 +528,56 @@ append_name = |out, name| {
 append_wrapped : List(U8), Str, U8 -> List(U8)
 append_wrapped = |out, name, variant| append_name(append_u32(out.append(2), 1), name).append(variant)
 
-expect Bsatn.to_bytes({ name: "Al", age: 7.U8 }, []) == [7, 2, 0, 0, 0, 65, 108]
-expect Bsatn.to_bytes(-2.I32, []) == [254, 255, 255, 255]
+expect Bsatn.to_bytes({ name: "Al", age: 7.U8 }, Shape.plain) == [7, 2, 0, 0, 0, 65, 108]
+expect Bsatn.to_bytes(-2.I32, Shape.plain) == [254, 255, 255, 255]
 expect {
 	row : { id : U64, tags : List(Str), at : { x : F32, y : I16 }, ok : Bool }
 	row = { id: 300, tags: ["a", ""], at: { x: 1.5, y: -3 }, ok: True }
-	Bsatn.from_bytes(Bsatn.to_bytes(row, []), []) == Ok(row)
+	Bsatn.from_bytes(Bsatn.to_bytes(row, Shape.plain), Shape.plain) == Ok(row)
 }
 expect {
 	rows : List({ a : U8, b : Str })
 	rows = [{ a: 1, b: "x" }, { a: 2, b: "yy" }]
-	Bsatn.all_from_bytes(rows.join_map(|row| Bsatn.to_bytes(row, [])), []) == Ok(rows)
+	Bsatn.all_from_bytes(rows.join_map(|row| Bsatn.to_bytes(row, Shape.plain)), Shape.plain) == Ok(rows)
 }
 expect {
 	short : Try({ a : U32 }, Bsatn.Problem)
-	short = Bsatn.from_bytes([1, 2], [])
+	short = Bsatn.from_bytes([1, 2], Shape.plain)
 	short == Err(Truncated)
 }
 
-type_of : a -> { type : List(U8), columns : List(Bsatn.Column) }
+type_of : a -> List(U8)
 	where [a.parser_for : Bsatn -> (Bsatn.State -> Try({ value : a, rest : Bsatn.State }, Bsatn.Problem))]
 type_of = |_| {
-	Shape : a
-	parse = Shape.parser_for(Bsatn.Bsatn)
-	Bsatn.describe({ what: "it", part: "field" }, parse)
+	Kind : a
+	Bsatn.describe("it", Kind.parser_for(Bsatn.Bsatn))
 }
 
-expect type_of(0.U64) == { type: [13], columns: [] }
-expect type_of(["a"]) == { type: [3, 4], columns: [] }
-expect type_of({ b: "", a: 1.U8 }) == {
-	type: [2, 2, 0, 0, 0, 0, 1, 0, 0, 0, 97, 7, 0, 1, 0, 0, 0, 98, 4],
-	columns: [{ name: "a", type: [7] }, { name: "b", type: [4] }],
-}
-expect type_of({ a: { c: Bool.True } }).columns == [{ name: "a", type: [2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 99, 5] }]
+expect type_of(0.U64) == [13]
+expect type_of(["a"]) == [3, 4]
+expect type_of({ b: "", a: 1.U8 }) == [2, 2, 0, 0, 0, 0, 1, 0, 0, 0, 97, 7, 0, 1, 0, 0, 0, 98, 4]
 
-order_fault : Bsatn.OrderFault, List(Str) -> Str
-order_fault = |fault, order| {
-	given = "    Order given to Variants:  ${Str.join_with(order, ", ")}"
-	match fault {
-		Unordered => "a union here has no tag order.\n\nSpacetimeDB stores a tag as its position in that order. Give the union its own named\ntype, and list its tags in order with `Variants`."
-		NoTag(tag) => "\"${tag}\" is in a union's tag order, but the union has no such tag.\n\n${given}"
-		TagTwice(tag) => "\"${tag}\" is listed twice in a union's tag order.\n\n${given}"
-	}
+Dot : [Dot, Circle(U8), Box(U8, [Red, Blue]), Named({ name : Str, inner : [Red, Blue] })]
+
+Row : { a : Dot, b : List(Dot), c : [Red, Blue], d : List(List([Red, Blue])), e : U8 }
+
+sample : Row
+sample = { a: Box(1, Blue), b: [Named({ name: "x", inner: Red }), Dot, Circle(9), Box(7, Red)], c: Red, d: [[Red, Blue], [], [Blue]], e: 5 }
+
+row_shape : Shape
+row_shape = Shape.of(type_of(sample))
+
+expect Shape.unions(Shape.of(type_of(sample.a))) == [["Box", "Circle", "Dot", "Named"], ["Blue", "Red"], ["Blue", "Red"]]
+expect Bsatn.to_bytes(sample.d, Shape.of(type_of(sample.d))) == [3, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]
+expect Bsatn.from_bytes(Bsatn.to_bytes(sample, row_shape), row_shape) == Ok(sample)
+expect Bsatn.all_from_bytes(Bsatn.to_bytes(sample, row_shape).concat(Bsatn.to_bytes(sample, row_shape)), row_shape) == Ok([sample, sample])
+expect {
+	other = Shape.reorder(Shape.reorder(row_shape, ["Red", "Blue"]).shape, ["Dot", "Circle", "Box", "Named"])
+	bytes = Bsatn.to_bytes(sample, other.shape)
+	other.found == 2 and bytes != Bsatn.to_bytes(sample, row_shape) and bytes.first() == Ok(2) and Bsatn.from_bytes(bytes, other.shape) == Ok(sample)
+}
+expect {
+	unknown : Try([Red, Blue], Bsatn.Problem)
+	unknown = Bsatn.from_bytes([2], Shape.of(type_of(sample.c)))
+	unknown == Err(BadTag(2))
 }

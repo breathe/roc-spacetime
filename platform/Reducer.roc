@@ -1,6 +1,7 @@
 import Bsatn
 import Identity
 import Option
+import Shape
 import Timestamp
 
 ## A function clients call to change the database, in one transaction: `Ok` commits all it
@@ -9,8 +10,8 @@ import Timestamp
 Reducer(db) := {
 	name : Str,
 	lifecycle : U8,
-	params : List(U8),
-	run! : Ctx(db), List(U8) => Try({}, Str),
+	params : Shape,
+	run! : Ctx(db), Shape, List(U8) => Try({}, Str),
 }.{
 
 	## The tables, who called, when, and by which connection, if by one.
@@ -23,16 +24,41 @@ Reducer(db) := {
 		where [args.parser_for : Bsatn -> (Bsatn.State -> Try({ value : args, rest : Bsatn.State }, Bsatn.Problem))]
 	new = |name, body!| {
 		Args : args
-		parse = Args.parser_for(Bsatn.Bsatn)
 		{
 			name,
 			lifecycle: 0,
-			params: Bsatn.describe({ what: "Reducer `${name}`", part: "argument" }, parse).type,
-			run!: |ctx, bytes|
-				match Bsatn.from_bytes(bytes, []) {
+			params: Shape.record(Shape.fields(Bsatn.describe("Reducer `${name}`", Args.parser_for(Bsatn.Bsatn)))),
+			run!: |ctx, shape, bytes|
+				match Bsatn.from_bytes(bytes, shape) {
 					Ok(args) => body!(ctx, args)
 					Err(_) => Err("the arguments of ${name} could not be read")
 				},
+		}
+	}
+
+	## Gives the tags of the union in this argument this order, as `Table.tags` does.
+	tags : Reducer(db), Str, List(Str) -> Reducer(db)
+	tags = |reducer, argument, names| {
+		what = "Reducer `${reducer.name}`, argument `${argument}`"
+		fields = match reducer.params {
+			Product(parts) => parts
+			_ => []
+		}
+		if !fields.any(|{ name, .. }| name == argument) {
+			crash "${what}: there is no such argument with a union in it"
+		}
+		{
+			..reducer,
+			params: Shape.Product(
+				fields.map(
+					|field|
+						if field.name == argument {
+							{ ..field, shape: Shape.in_order({ what, call: ".tags(\"${argument}\", ...)" }, field.shape, names) }
+						} else {
+							field
+						},
+				),
+			),
 		}
 	}
 
@@ -48,15 +74,15 @@ Reducer(db) := {
 
 	## The same reducer, given its tables.
 	bind : Reducer(db), db -> Reducer({})
-	bind = |{ name, lifecycle, params, run! }, db| { name, lifecycle, params, run!: |{ at, connection, sender, .. }, bytes| run!({ at, connection, db, sender }, bytes) }
+	bind = |{ name, lifecycle, params, run! }, db| { name, lifecycle, params, run!: |{ at, connection, sender, .. }, shape, bytes| run!({ at, connection, db, sender }, shape, bytes) }
 
 	def : Reducer(db) -> Def
-	def = |reducer| { name: reducer.name, lifecycle: reducer.lifecycle, params: reducer.params }
+	def = |reducer| { name: reducer.name, lifecycle: reducer.lifecycle, params: Shape.to_type(reducer.params) }
 
 	call! : Reducer({}), Ctx({}), List(U8) => Try({}, Str)
-	call! = |{ run!, .. }, ctx, bytes| run!(ctx, bytes)
+	call! = |{ params, run!, .. }, ctx, bytes| run!(ctx, params, bytes)
 }
 
 # The type of a record with no fields.
 on_event : Str, U8, (Reducer.Ctx(db) => Try({}, Str)) -> Reducer(db)
-on_event = |name, number, body!| { name, lifecycle: number, params: [2, 0, 0, 0, 0], run!: |ctx, _| body!(ctx) }
+on_event = |name, number, body!| { name, lifecycle: number, params: Shape.record([]), run!: |ctx, _, _| body!(ctx) }

@@ -25,10 +25,10 @@ refused key_of_another_type "the key of person.id is not of the column's type"
 refused no_such_type 'parse_dec'
 refused column_without_a_place "person.columns does not say where name goes"
 refused default_of_another_type "the default of person.age is not of the column's type"
-refused union_without_an_order 'Table `task`, column `state`: a union here has no tag order.'
-refused no_such_tag 'Table `task`, column `state`: "Dune" is in a union'"'"'s tag order, but the union has no such tag.'
-refused tag_twice 'Table `task`, column `state`: "Open" is listed twice in a union'"'"'s tag order.'
-refused argument_without_an_order 'Reducer `close_task`, argument `state`: a union here has no tag order.'
+refused tag_without_a_place 'Table `task`, column `state`: the tag Cancelled is missing from its union'"'"'s order.'
+refused no_such_tag 'Table `task`, column `state`: Dune is given a place in a union'"'"'s order, but the union has no such tag.'
+refused tag_twice 'Table `task`, column `state`: the tag Open is given two places in its union'"'"'s order.'
+refused argument_tag_without_a_place 'Reducer `close_task`, argument `state`: the tag Done is missing from its union'"'"'s order.'
 refused table_not_from_ctx "This count! method is being called on a value whose type doesn't have that"
 refused table_not_in_db 'This record does not have a field named tallies.'
 refused table_not_in_tables 'This record is missing the field: tallies'

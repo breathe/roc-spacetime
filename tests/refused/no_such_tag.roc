@@ -1,17 +1,11 @@
 app [database] { stdb: platform "../../platform/main.roc" }
 
 import stdb.Table
-import stdb.Variants
 
 # Refused: "Dune" is not a tag.
-State := [Open, Done].{
-	parser_for = |encoding| Variants.parser_for(encoding, ["Open", "Dune"], |tag| State.(tag))
-	encoder_for = |encoding| Variants.encoder_for(encoding, ["Open", "Dune"], |State.(tag)| tag)
-}
+Task : { id : U64, state : [Open, Waiting(U32), Closed(Str), Cancelled] }
 
-Task : { id : U64, state : State }
+tasks : Table(Task)
+tasks = Table.public("task").tags("state", ["Open", "Waiting", "Closed", "Dune"])
 
-rows : Table(Task)
-rows = Table.public("task")
-
-database = rows.rows().reducers([])
+database = tasks.rows().reducers([])

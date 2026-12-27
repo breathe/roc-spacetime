@@ -8,19 +8,10 @@ import stdb.Table
 import stdb.Tables
 import stdb.Timestamp
 import stdb.UniqueKey
-import stdb.Variants
 
 Person : { id : U64, name : Str, age : U8, added : Timestamp, standing : Standing }
 
-# SpacetimeDB keeps tags and columns by their position, so each has an order. Both grow only
-# at the end once the module is published.
-Standing := [Member, Guest(Timestamp), Banned(Str)].{
-	parser_for = |encoding| Variants.parser_for(encoding, standings, |tag| Standing.(tag))
-	encoder_for = |encoding| Variants.encoder_for(encoding, standings, |Standing.(tag)| tag)
-}
-
-standings : List(Str)
-standings = ["Member", "Guest", "Banned"]
+Standing : [Member, Guest(Timestamp), Banned(Str)]
 
 people : Table(Person)
 people =
@@ -50,7 +41,7 @@ add! = |ctx, { name, age }| {
 	if name.is_empty() {
 		return Err("a person needs a name")
 	}
-	match ctx.db.people.insert!({ id: 0, name, age, added: ctx.at, standing: Standing.Member }) {
+	match ctx.db.people.insert!({ id: 0, name, age, added: ctx.at, standing: Member }) {
 		Ok(person) => {
 			Log.info!("${ctx.sender.to_str()} added ${person.name} as ${person.id.to_str()}")
 			Ok({})
@@ -62,7 +53,7 @@ add! = |ctx, { name, age }| {
 birthday! : Ctx, { id : U64 } => Try({}, Str)
 birthday! = |ctx, { id }|
 	match ctx.db.by_id.find!(id) {
-		Ok({ standing: Standing.Banned(why), .. }) => Err("no birthday for who is banned: ${why}")
+		Ok({ standing: Banned(why), .. }) => Err("no birthday for who is banned: ${why}")
 		Ok(person) => ctx.db.by_id.update!({ ..person, age: person.age + 1 }).map_err(|_| "the person could not be updated")
 		Err(NotFound) => Err("there is no person ${id.to_str()}")
 	}
@@ -70,7 +61,7 @@ birthday! = |ctx, { id }|
 ban! : Ctx, { id : U64, why : Str } => Try({}, Str)
 ban! = |ctx, { id, why }|
 	match ctx.db.by_id.find!(id) {
-		Ok(person) => ctx.db.by_id.update!({ ..person, standing: Standing.Banned(why) }).map_err(|_| "the person could not be updated")
+		Ok(person) => ctx.db.by_id.update!({ ..person, standing: Banned(why) }).map_err(|_| "the person could not be updated")
 		Err(NotFound) => Err("there is no person ${id.to_str()}")
 	}
 
