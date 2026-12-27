@@ -152,15 +152,7 @@
       );
 
       # What a commit must have passed, and on which systems: those it has been run on.
-      provable.targets.main.checks.aarch64-darwin = [
-        "clippy"
-        "compile"
-        "fmt"
-        "glue"
-        "modules"
-        "roc"
-        "tests"
-      ];
+      provable.targets.main.systems = [ "aarch64-darwin" ];
 
       # In a session loaded with `provable shell-env`, each is a folder of the session's own.
       provable.homes = [
