@@ -5,7 +5,6 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     provable.url = "github:breathe/provable";
     provable.inputs.nixpkgs.follows = "nixpkgs";
-    rust-overlay.follows = "provable/rust-overlay";
   };
 
   outputs =
@@ -13,7 +12,6 @@
       self,
       nixpkgs,
       provable,
-      rust-overlay,
     }:
     let
       systems = [
@@ -36,10 +34,11 @@
         );
       system = pkgs: pkgs.stdenv.hostPlatform.system;
 
-      # The newest stable Rust the locked rust-overlay has, with the target modules run on.
+      # provable's Rust, the same in every project, with the target modules run on.
       rust =
         pkgs:
-        (rust-overlay.lib.mkRustBin { } pkgs).stable.latest.default.override {
+        provable.lib.rust {
+          inherit self pkgs;
           targets = [ "wasm32-unknown-unknown" ];
         };
 

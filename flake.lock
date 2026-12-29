@@ -46,11 +46,11 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1798075002,
-        "narHash": "sha256-vFDvSd8AyvZw/QY3bZrS7HEMyW5yZt5Bqs4iNsPPztk=",
+        "lastModified": 1798374246,
+        "narHash": "sha256-uxGg0nR9cqASa4hHBRsLqpCEWyvVj9AtHjQsOMQ0w+I=",
         "owner": "breathe",
         "repo": "provable",
-        "rev": "f99715b2766db65b0104c1e892f3580c9356edef",
+        "rev": "96556be1fc9c887507fa18be31f74ab6d5a0ac27",
         "type": "github"
       },
       "original": {
@@ -62,11 +62,7 @@
     "root": {
       "inputs": {
         "nixpkgs": "nixpkgs",
-        "provable": "provable",
-        "rust-overlay": [
-          "provable",
-          "rust-overlay"
-        ]
+        "provable": "provable"
       }
     },
     "rust-overlay": {
@@ -77,11 +73,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795522582,
-        "narHash": "sha256-2UgrrjTeYt4UMmsjdcUjhxSnCGYOlzMuGuk7dRB5Kq4=",
+        "lastModified": 1798360360,
+        "narHash": "sha256-o/hgIfdzx63lANwiyxBLifR23vVS6jK6mreNfvka6Fo=",
         "owner": "oxalica",
         "repo": "rust-overlay",
-        "rev": "639e209cc8eecd0c307fd95c8aabc011bf047c41",
+        "rev": "571aca634c15edf0765a67167a4aa999f04324fe",
         "type": "github"
       },
       "original": {
