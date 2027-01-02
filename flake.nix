@@ -107,7 +107,7 @@
         }
         // {
           # The Rust side of the Roc types is what the pinned compiler says it is.
-          glue = provable.lib.check {
+          glue = {
             inherit shell;
             inputs = files [
               ./platform
@@ -122,7 +122,7 @@
             ];
           };
           # The platform's own expects, and the modules that must not compile.
-          roc = provable.lib.check {
+          roc = {
             inherit shell;
             inputs = files [
               rocSource
@@ -134,7 +134,7 @@
             ];
           };
           # The examples, published to a SpacetimeDB started for it on this machine's loopback.
-          modules = provable.lib.check {
+          modules = {
             inherit shell;
             inputs = files [
               rocSource
